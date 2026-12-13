@@ -1,0 +1,80 @@
+/* Two permanent destinations. Secondary views stay within the AI feed. */
+.area-switch{height:46px;box-shadow:inset 0 0 0 1px #8ca1ce20;background:#455f9b0a;border-radius:32px;padding-inline:2px}
+.area-switch nav button{min-width:119px;min-height:40px;font-size:14px;letter-spacing:0;gap:8px;padding-inline:19px}
+.area-switch nav button[aria-current]{font-weight:670}
+.area-switch nav :is(.lucide-radio,.lucide-square-terminal){stroke-width:2}
+.area-switch :is(.optic-selection){border-radius:32px}
+[data-theme=dark] .area-switch{background:#000d241f;box-shadow:inset 0 0 0 1px #9ab6ef24}
+.topbar .codex-alert{gap:6px;white-space:nowrap;padding:0 15px}
+#area-feed .view-actions{display:flex;gap:6px;align-items:center}
+#area-feed .view-action{padding:0 11px;font-size:13px;height:37px;border-radius:24px;gap:6px;white-space:nowrap;color:#485979}
+#area-feed .view-action b{font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+#area-feed .view-action:hover,#area-feed .view-action[aria-pressed=true]{color:var(--blue);box-shadow:var(--edge);background:#ffffffa3}
+[data-theme=dark] #area-feed .view-action{color:var(--copy)}
+[data-theme=dark] #area-feed .view-action:hover,[data-theme=dark] #area-feed .view-action[aria-pressed=true]{background:var(--active);color:#fff}
+#area-feed .back-to-feed{display:flex;color:var(--blue);width:29px;height:29px;background:#7093f118;border-radius:50%}
+#area-feed .back-to-feed svg{display:block;color:inherit}
+#area-feed .standalone .heading{gap:10px}
+#area-feed .feed-head .heading{min-width:0}
+#area-feed .feed-head .heading h2{flex-shrink:0}
+@media(max-width:1070px){
+ #area-feed .view-actions{gap:4px}
+ #area-feed .view-action span,#area-feed .view-action b{display:none}
+ #area-feed .view-action{width:35px;height:35px;padding:0}
+ #area-feed .view-action svg{width:18px;height:18px}
+ #area-feed .controls{gap:6px}
+ #area-feed .heading{gap:10px}
+ #area-feed .search{max-width:185px}
+ .area-switch nav button{min-width:0;padding-inline:16px}
+}
+@media(max-width:940px){
+ #area-feed .subtext{display:none}
+ .area-switch nav button{padding-inline:12px;font-size:13px;gap:6px}
+ .topbar .codex-alert{padding-inline:12px}
+ .topbar .zone span{display:none}
+ #area-feed .feed-head .search{max-width:150px}
+ #area-feed .feed-head .status{font-size:11px}
+}
+@media(max-width:780px){
+ .area-switch{height:41px;margin-top:10px;flex:1 0 100%}
+ .area-switch nav{margin:0;height:100%;gap:0}
+ .area-switch nav button{font-size:14px;min-height:36px;padding-inline:6px;gap:7px}
+ .area-switch nav button svg{display:block}
+ .topbar .codex-alert{height:34px;font-size:12px}
+ #area-feed .controls{gap:7px}
+ #area-feed .feed-head .search{max-width:none}
+ #area-feed .view-actions{order:3;gap:2px}
+ #area-feed .view-action{width:34px;height:34px}
+ #area-feed .back-to-feed{margin-right:1px}
+ #area-feed .standalone .heading{justify-content:flex-start}
+ #area-feed .feed-head .heading h2{font-size:19px}
+ #area-feed .calendar-head h2{gap:6px}
+ .topbar .zone span{display:block}
+}
+@media(max-width:545px){
+ .topbar .zone span,.topbar .codex-alert .lucide-bell{display:none}
+ .topbar .codex-alert{padding-inline:11px;font-size:12px}
+ #area-feed .controls .search{padding-inline:10px}
+ #area-feed .controls .filter{gap:5px}
+ #area-feed .controls .view-action[aria-pressed=true]{color:var(--blue)}
+}
+@media(max-width:390px){
+ #area-feed .controls .filter .lucide-sliders-horizontal{display:none}
+ #area-feed .calendar.big .calendar-head h2{font-size:15px}
+ #area-feed .calendar.big .calendar-head .month{font-size:12px}
+ #area-feed .controls{gap:5px}
+ #area-feed .view-action{width:29px}
+ #area-feed .controls .filter{max-width:135px;font-size:11px}
+ #area-feed .feed-head .heading{gap:6px}
+ #area-feed .feed-head .heading h2{font-size:16px}
+ .area-switch nav button{font-size:13px}
+ .topbar .codex-alert{padding-inline:9px}
+}
+@media(max-width:345px){
+ #area-feed .feed-head .status i{display:none}
+ #area-feed .feed-head .status{gap:4px}
+ #area-feed .controls .filter{font-size:10px;gap:3px}
+ .identity{font-size:15px}
+ .topbar .codex-alert{padding-inline:8px}
+ .area-switch nav button{font-size:12px;gap:5px}
+}

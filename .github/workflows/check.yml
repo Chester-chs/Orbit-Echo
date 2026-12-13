@@ -22,3 +22,12 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Install Orbit Echo
+        run: npm ci --prefix site
+      - name: Test combined site and public data boundaries
+        run: npm test --prefix site
+      - name: Build Orbit Echo and check its Worker with a mock notification provider
+        working-directory: site
+        run: |
+          npm run build
+          npm run test:runtime

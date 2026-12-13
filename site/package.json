@@ -1,0 +1,32 @@
+{
+  "name": "orbit-echo",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "test": "node --test test/*.test.mjs",
+    "build": "vite build && node tools/build.mjs",
+    "preview": "node tools/preview.mjs",
+    "qa": "node tools/browser-test.mjs",
+    "qa:glass": "node tools/glass-test.mjs",
+    "qa:preferences": "node tools/preferences-test.mjs",
+    "qa:menus": "node tools/menu-test.mjs",
+    "test:runtime": "node tools/runtime-test.mjs",
+    "qa:combined": "node tools/combined-test.mjs"
+  },
+  "dependencies": {
+    "@lobehub/icons-static-svg": "1.107.0",
+    "@lucide/vue": "1.91.0",
+    "sortablejs": "1.15.7",
+    "vue": "3.5.47"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "1.2.1",
+    "@vitejs/plugin-vue": "6.1.1",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261208.1",
+    "playwright": "1.66.0",
+    "vite": "8.4.2"
+  }
+}

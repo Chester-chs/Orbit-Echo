@@ -1,0 +1,134 @@
+.cx-panel {
+  --cx-copy: var(--copy, #4a5e7c);
+  --cx-line: var(--line, #5874b321);
+}
+.cx-panel .spot .planet, .cx-panel .spot .optic-clear { filter:hue-rotate(-32deg) saturate(.96) }
+.cx-panel .spot::after { background:linear-gradient(90deg,#061830b3,transparent 88%),linear-gradient(0deg,#07163955,transparent 48%) }
+.cx-panel .hero-inner h1 { font-variant-numeric:tabular-nums; max-width:100%; letter-spacing:-.035em }
+.cx-panel h1 small { font-size:.45em; color:#c6e5ff; margin-left:.65em; font-weight:500 }
+.cx-panel .hero-inner p { display:block; max-width:92%; font-size:14px; line-height:1.7 }
+.cx-panel .hero-inner p+p { margin-top:2px; color:#d5e9fa; font-size:13px }
+.cx-panel .hero-more { flex-wrap:wrap; font-size:13px }
+.cx-panel .hero-more :is(a,button):not(.read) { min-height:34px; color:#f2fbff }
+.cx-panel .hero-more :is(a,button):hover { text-decoration:underline; text-underline-offset:3px }
+.cx-panel .legend { flex-wrap:wrap; gap:6px 14px }
+.cx-panel .legend button { color:var(--blue); gap:3px }
+.cx-panel :is(.dots,.legend) .cx-automatic { background:#17b18c }
+.cx-panel :is(.dots,.legend) .cx-banked { background:#f39346 }
+.cx-panel :is(.dots,.legend) .cx-unknown { background:#8292b1 }
+.cx-panel :is(.dots,.legend) .cx-planned { background:none; border:1px dashed #8d60ed; width:8px; height:8px }
+.cx-panel .day:has(.cx-planned) b { outline:1px dashed #9576fa; outline-offset:1px }
+.cx-panel .dates .day.chosen i, .cx-panel .dates:not(:has(.chosen)) .today i { background:white }
+.cx-panel .cx-overview, #codex-posts { margin-top:32px }
+.cx-panel .cx-tools,.cx-panel .cx-title,.cx-panel .cx-title h3,.cx-panel .cx-row { display:flex; align-items:center; gap:8px }
+.cx-panel .cx-tools { gap:18px; flex-wrap:wrap }
+.cx-panel .cx-tools,.cx-panel .cx-title button,.cx-panel .cx-link { font-size:13px; color:var(--blue) }
+.cx-panel .cx-title button:hover,.cx-panel .cx-tools button:not(.secondary):hover,.cx-panel .cx-link:hover { text-decoration:underline; text-underline-offset:4px }
+.cx-panel .cx-tools .secondary { height:36px; padding-inline:15px }
+.cx-panel .cx-grid { display:grid; grid-template-columns:1.12fr .96fr 1.16fr; padding:23px 0 }
+.cx-panel .cx-grid article { min-width:0; padding:0 clamp(15px,2vw,26px) }
+.cx-panel .cx-grid article+article { border-left:1px solid var(--cx-line) }
+.cx-panel .cx-title { justify-content:space-between; flex-wrap:wrap; margin-bottom:19px }
+.cx-panel .cx-title h3 { font-size:16px }
+.cx-panel .cx-title h3 svg { color:var(--cx-copy) }
+.cx-panel .cx-title button { font-size:12px; min-height:23px; gap:4px }
+.cx-panel .cx-grid article:first-child .cx-title button { color:var(--cx-copy); font-variant-numeric:tabular-nums }
+.cx-panel .cx-stats { display:flex; justify-content:space-between; gap:6px; margin-bottom:12px }
+.cx-panel .cx-stats strong,.cx-panel .cx-estimate strong { display:block; font-size:27px; line-height:1.2; letter-spacing:-.02em; font-weight:650 }
+.cx-panel .cx-stats span { display:block; margin-top:4px }
+.cx-panel .cx-grid p,.cx-panel .cx-stats span,.cx-panel .cx-credit { font-size:12px; color:var(--cx-copy); line-height:1.65 }
+.cx-panel .cx-pending { font-size:20px; margin:27px 0 12px }
+.cx-panel .cx-estimate { font-size:12px; color:var(--blue); gap:8px; margin-bottom:9px }
+.cx-panel .cx-estimate strong { font-size:31px }
+.cx-panel .cx-times { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px 18px }
+.cx-panel .cx-times button { display:flex; flex-direction:column; align-items:flex-start; gap:2px; font-variant-numeric:tabular-nums }
+.cx-panel .cx-times button b { font-size:19px; font-weight:600; letter-spacing:-.01em }
+.cx-panel .cx-times button span { font-size:12px; color:var(--cx-copy) }
+.cx-panel :is(.cx-times,.cx-tools,.dialog) button[aria-pressed=true],.cx-panel .cx-times button:hover { color:var(--blue) }
+.cx-panel .cx-times button[aria-pressed=true] span { color:inherit }
+#codex-posts .avatar { color:var(--blue); font-size:21px; font-weight:680 }
+#codex-posts .news-row { align-items:flex-start }
+#codex-posts .name { flex-wrap:wrap; row-gap:4px }
+#codex-posts .name h3 { font-size:15px }
+#codex-posts .name time { display:block; font-size:12px; margin:0 0 0 auto }
+#codex-posts .info p { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; white-space:pre-line; overflow-wrap:anywhere; margin:7px 0 0 }
+#codex-posts .ext { display:flex; flex:none; margin:-6px -6px 0 -4px }
+#codex-posts .ext:hover { color:var(--blue) }
+#codex-posts .cx-credit { margin:14px 4px 0 }
+#codex-posts .cx-credit a { display:inline-flex; color:var(--blue); gap:2px }
+.cx-panel .dialog .cx-link { justify-content:flex-start; width:fit-content; margin-top:14px }
+.cx-panel .dialog .cx-original,.cx-panel .dialog .cx-entry { border-top:1px solid var(--cx-line); padding-top:18px; margin-top:18px }
+.cx-panel .dialog .cx-entry p { margin-top:10px }
+.cx-panel .dialog .cx-row { justify-content:space-between; border-top:1px solid var(--cx-line); min-height:44px; padding-block:10px; width:100%; font-size:13px; margin-top:6px; text-align:left; overflow-wrap:anywhere; white-space:normal }
+.cx-panel .dialog .cx-row small { font-size:11px; color:var(--cx-copy); display:inline-block; padding-left:3px }
+.cx-panel .dialog .cx-row[aria-pressed=true] { font-weight:650 }
+.cx-panel .dialog button.cx-row:hover { color:var(--blue) }
+.cx-panel .cx-time-form { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:20px }
+.cx-panel .cx-time-form label { font-size:13px; color:var(--cx-copy); min-width:0 }
+.cx-panel .cx-time-form :is(input,select) { display:block; width:100%; min-width:0; padding-inline:8px; margin-top:8px; border:1px solid var(--cx-line); border-radius:11px; height:38px; background:var(--field,#ffffff9c); color:var(--ink,#172849); font-size:13px }
+.cx-panel .cx-time-form option { background:var(--bg) }
+.cx-panel .dialog input:focus-visible { outline:2px solid var(--blue); outline-offset:2px }
+.cx-panel .dialog .cx-tools { margin:12px 0; gap:4px 16px }
+.cx-panel .dialog .cx-tools button { min-height:30px; white-space:normal }
+.cx-panel .cx-tools button[aria-pressed=true] { text-decoration:underline; font-weight:680 }
+.cx-panel .cx-alerts { display:grid; gap:14px; font-size:14px }
+.cx-panel .cx-alerts label { display:flex; gap:8px; align-items:center }
+.cx-panel .cx-alerts input { margin:0; accent-color:var(--blue) }
+.cx-panel .cx-alerts input[type=checkbox] { width:17px; height:17px }
+@media(max-width:960px) {
+  .cx-panel .cx-title { margin-bottom:12px }
+  .cx-panel .cx-grid { grid-template-columns:1.1fr .97fr 1fr }
+  .cx-panel .cx-grid article { padding-inline:14px }
+  .cx-panel .cx-grid h3 { font-size:15px }
+  .cx-panel .cx-times { column-gap:9px }
+  .cx-panel .cx-stats strong { font-size:23px }
+  .cx-panel .cx-stats span { font-size:11px }
+  .cx-panel .legend { column-gap:9px }
+}
+@media(max-width:780px) {
+  .cx-panel .panels:not(.wide) .calendar { display:flex; margin-top:16px; min-height:320px; padding:18px }
+  .cx-panel .calendar .dates { grid-template-rows:24px repeat(5,minmax(37px,1fr)) }
+  .cx-panel .calendar .dates.six { grid-template-rows:24px repeat(6,minmax(37px,1fr)) }
+  .cx-panel .cx-overview, #codex-posts { margin-top:24px }
+  .cx-panel .cx-overview .cx-tools { justify-content:space-between; width:100% }
+  .cx-panel .cx-grid { display:block; padding:0 18px }
+  .cx-panel .cx-grid article { padding:18px 0 }
+  .cx-panel .cx-grid article+article { border-left:0; border-top:1px solid var(--cx-line) }
+  .cx-panel .cx-stats { margin-bottom:8px }
+  .cx-panel .cx-times button { flex-direction:row; align-items:baseline; justify-content:space-between }
+  .cx-panel .cx-times { column-gap:25px }
+  .cx-panel .cx-pending { font-size:18px; margin:14px 0 5px }
+  .cx-panel .cx-grid .cx-title h3, .cx-panel .calendar-head h2 { font-size:16px }
+  .cx-panel .cx-grid .cx-title button { font-size:12px }
+}
+@media(max-width:545px) {
+  .cx-panel .spot { align-items:center; min-height:270px }
+  .cx-panel .spot .hero-inner p { max-width:100%; font-size:13px }
+  .cx-panel .hero-more { font-size:12px; gap:12px }
+  .cx-panel .hero-meta { gap:6px }
+  .cx-panel .hero-meta span { letter-spacing:0; font-size:12px }
+  .cx-panel .hero-more .read { font-size:12px; padding-inline:14px }
+  .cx-panel .calendar-head h2 { font-size:15px }
+  .cx-panel .month { font-size:12px }
+  .cx-panel .legend { column-gap:9px }
+  .cx-panel .heading { flex-wrap:wrap }
+  .cx-panel .cx-times { column-gap:20px }
+  .cx-panel .cx-times button b { font-size:16px }
+  .cx-panel .cx-time-form { grid-template-columns:1.15fr 1fr }
+  .cx-panel .cx-time-form label:first-child { grid-column:1/-1 }
+  #codex-posts .news-row .name time { font-size:11px; width:100%; text-align:left }
+  #codex-posts .avatar { display:none }
+  #codex-posts .info p { margin-right:-28px }
+}
+@media(max-width:375px) {
+  .cx-panel .panels:not(.wide) .calendar { padding-inline:12px }
+  .cx-panel .month-nav { gap:0 }
+  .cx-panel .cx-times button { flex-direction:column }
+  .cx-panel .cx-grid .cx-title { gap:6px }
+  .cx-panel .cx-title h3 svg { display:none }
+  .cx-panel .cx-grid .cx-title button { font-size:11px }
+  .cx-panel .cx-tools { gap:10px }
+  .cx-panel .legend { column-gap:6px }
+  .cx-panel .calendar-head h2 { font-size:14px }
+  .cx-panel .cx-stats { gap:4px }
+}

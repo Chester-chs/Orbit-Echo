@@ -1,0 +1,61 @@
+/* Theme, tab preferences and science use the same control sizing as the site. */
+.theme-button{width:37px;height:37px;padding:0;border-radius:50%;flex:none}
+.actions{gap:18px}
+.theme-button{color:var(--copy,#415174);background:#ffffff29}
+.theme-button:hover,.theme-button[aria-expanded=true]{background:var(--hover,#ffffffc4);color:var(--blue)}
+/* Reserve the check column even for unselected rows. Text nodes do not count for :last-child. */
+.popup-zone .menu{width:max-content;min-width:156px}
+.popup-zone .menu button{display:grid;grid-template-columns:1fr 15px;justify-items:start;gap:10px}
+.appearance .menu button,.popup-zone .types button:last-child{grid-template-columns:16px 1fr 15px}
+.popup-zone .menu button svg.lucide-check{grid-column:-2;justify-self:end}
+.tab-sort{display:flex;gap:inherit;align-items:center;min-width:0}
+.tab-sort button{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.tab-sort button{cursor:grab;touch-action:pan-y pinch-zoom}
+.tab-sort button:active,.order-chosen{cursor:grabbing}
+.tab-sort .order-chosen{background:#6286ff1c;outline:1px dashed #5c87f0aa}
+.order-slot{opacity:.35}
+.brands.sorting .glass-optic{opacity:0}
+.brands.sorting button[aria-pressed=true]{background:#5785f71a;box-shadow:none}
+button.order-copy{display:flex;gap:7px;justify-content:center;align-items:center;cursor:grabbing;pointer-events:none;opacity:.98!important;border-radius:32px;background:var(--bg);box-shadow:var(--edge),0 7px 20px #1a39603b;outline:1px solid #7390ef70;color:var(--blue);font-weight:600;font-size:14px;transition:none}
+.order-copy img{width:18px;height:18px}
+[data-theme="dark"] .order-copy .openai{filter:brightness(0) invert(1)}
+.legend{gap:clamp(7px,.8vw,14px);font-size:11px}
+.legend-research{gap:5px}.legend-research:hover{text-decoration:underline}
+.legend i.science,.dots i.science{background:#cc499c}
+.tag.science,.mini.science{color:#9c256d;background:#ffe8f6}
+[data-theme=dark] :is(.tag,.mini).science{color:#ffaadd;background:#b0448a36}
+[data-theme=dark] :is(.legend,.dots) i.science{background:#fb82c1}
+[data-theme=dark] .appearance .menu>button svg:first-child{color:var(--copy)}
+.choices .science-choice{grid-column:1/-1}
+.science-choice small{color:var(--soft);font-size:11px;margin-left:auto}
+.types button:last-child{border-top:1px solid var(--line)}
+.spot.discovery .planet,.spot.discovery .optic-clear{filter:hue-rotate(-36deg)}
+.spot.discovery h1{font-size:clamp(28px,2.4vw,37px);line-height:1.24;max-width:77%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+@media(max-width:1110px){.actions{gap:12px}.legend{font-size:10.6px;gap:9px}}
+@media(max-width:960px){.actions{gap:9px}.theme-button{width:26px}.legend{font-size:10px;gap:6px}.legend span,.legend-research{gap:3px}}
+@media(max-width:780px){
+ .tab-sort{flex:1;justify-content:space-around}.brands{gap:4px}.brands button{min-width:0}
+ .theme-button{width:26px}.appearance .menu{left:50%;right:auto;transform:translateX(-45%)}
+ .legend{font-size:11px;gap:11px}.controls{gap:8px}
+ .actions{gap:13px}.spot.discovery h1{font-size:clamp(22px,5vw,30px);max-width:87%}
+}
+@media(max-width:545px){
+ .actions{gap:8px}.theme-button{width:24px}.theme-button svg{width:16px}
+ .legend{font-size:10.5px;gap:8px}.brands{gap:2px}
+ .tab-sort{justify-content:space-between;margin-left:4px}
+ .tab-sort button:first-child{min-width:0}
+ .controls .filter{gap:5px;padding-inline:8px}
+ .controls .search{padding-inline:9px;gap:5px}
+ .controls .search input::placeholder{font-size:12px}
+ .controls .filter{font-size:12px}
+ .spot.discovery .hero-inner{padding-block:20px 25px}
+ .spot.discovery h1{margin-top:13px}.spot.discovery .hero-more{margin-top:16px}
+ button.order-copy{font-size:12px;gap:4px}.order-copy img{width:15px;height:15px}
+}
+@media(max-width:375px){
+ .identity{font-size:16px}.identity img{width:25px}
+ .theme-button{width:20px}.actions{gap:5px}
+ .tab-sort{gap:0;margin-left:0}.legend{gap:5px;font-size:9.5px}
+ .calendar.big{padding-inline:10px}
+ .brands .tab-sort button{gap:2px;padding-inline:3px;font-size:11px}
+}

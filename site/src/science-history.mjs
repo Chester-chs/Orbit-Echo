@@ -1,0 +1,60 @@
+// Dates refer to the institutions' public announcements.
+const fields = {
+ 'ark1-signaling':['生物学','Biology'],
+ 'black-hole-transition':['理论物理','Theoretical physics'],
+ 'vault-structure':['结构生物学','Structural biology'],
+ 'exponential-time-hypothesis':['数学与计算机科学','Mathematics and computer science'],
+ 'navier-stokes-singularity':['数学与流体力学','Mathematics and fluid mechanics'],
+ 'planar-unit-distances':['数学与离散几何','Mathematics and discrete geometry'],
+ 'hubble-anomalies':['天文学','Astronomy']
+}
+const item = (slug,org,date,url,zh,en,brief,blurb,extra,more) => ({
+  id:'science-'+slug,org,category:'science',date,url,
+  field:{zh:fields[slug][0],en:fields[slug][1]},
+  title:{zh,en},summary:{zh:brief,en:blurb},detail:{zh:extra,en:more}
+})
+
+export const scienceHistory = [
+ item('ark1-signaling','deepmind','2026-12-10','https://deepmind.google/blog/alphafold-kinome-mapping-the-internal-wiring-of-the-cell/',
+  'AlphaFold Kinome 找到酵母细胞分裂的新线索','AlphaFold Kinome uncovers links in yeast cell division',
+  'AlphaFold Kinome 预测激酶 Ark1 会调控多种此前未与它关联的蛋白质，裂殖酵母活细胞实验支持了这些预测。',
+  'Live-cell experiments in fission yeast supported new links that AlphaFold Kinome predicted between the kinase Ark1 and several proteins.',
+  '克里克研究所的团队观察到，Ark1 停止活动后，参与染色体分离和细胞核内 RNA 加工的几种蛋白质迅速失去磷酸基团。预印本报告了这部分实验，其余预测仍需逐项验证。',
+  'Researchers at the Francis Crick Institute saw proteins involved in chromosome separation and nuclear RNA processing rapidly lose phosphate groups when Ark1 became inactive. The preprint reports experimental support for a subset of the predictions.'),
+ item('black-hole-transition','claude','2026-11-17','https://www.anthropic.com/research/claude-black-hole-physics',
+  'Claude 算出理论模型中黑洞形成的相变特征','Claude characterizes a black hole phase transition in a theoretical model',
+  'Claude Fable 5.2 算出，在一个全息理论模型中，即使时空没有确定的形状，热气体向黑洞的转变仍是突变。',
+  'Claude Fable 5.2 calculated that in a holographic model, the transition from hot gas to a black hole stays abrupt even when spacetime has no definite shape.',
+  '一位物理学家独立使用 Claude，以另一种方法得到了相同结果。这篇预印本讨论特定模型中的霍金–佩奇相变，结论仅限于理论计算。',
+  'A physicist working independently with Claude reached the same result by a different method. The preprint concerns the Hawking–Page transition in a specific theoretical model.'),
+ item('vault-structure','claude','2026-11-04','https://www.anthropic.com/research/investigating-vault-particles-with-claude',
+  'Claude 协助解析穹窿颗粒的三维结构','Claude helps resolve a vault particle in 3D',
+  'Claude 协助分析冷冻电镜图像，研究团队首次解析出原核细胞中穹窿颗粒的三维结构。',
+  'Claude helped analyze cryo-electron microscopy images to resolve the first 3D structure of a vault particle found in prokaryotic cells.',
+  '研究团队在预印本中报告，这个中空的桶状颗粒由 96 个相同的噬菌体蛋白质分子组成。穹窿颗粒在细胞中起什么作用，仍是个未解问题。',
+  'The team reports in a preprint that 96 copies of a single phage protein form the hollow barrel. The biological function of vault particles remains unknown.'),
+ item('exponential-time-hypothesis','openai','2026-10-26','https://openai.com/index/building-scientific-understanding-with-academic-communities/',
+  'OpenAI 公布指数时间假设的反证','OpenAI releases a disproof of the Exponential Time Hypothesis',
+  'OpenAI 的模型给出了指数时间假设的反证，表明一类布尔公式的可满足性问题可以在次指数时间内求解。',
+  'An OpenAI model produced a disproof of the Exponential Time Hypothesis, implying that a class of Boolean satisfiability problems admits a subexponential-time algorithm.',
+  '反证已通过 Lean 形式化验证。OpenAI 在公告中邀请外部研究者独立核查。这项结果仍未回答 P 是否等于 NP，也没有给出现实任务的加速幅度。',
+  'The proof passed formal verification in Lean. OpenAI invited independent scrutiny. The result leaves P versus NP open and does not establish a speedup on practical tasks.'),
+ item('navier-stokes-singularity','openai','2026-09-08','https://openai.com/index/navier-stokes-solution/',
+  'OpenAI 公布纳维–斯托克斯方程的奇点构造','OpenAI presents a Navier–Stokes singularity construction',
+  'OpenAI 的模型构造出一种三维不可压缩流动，从静止出发，在光滑外力作用下，流速可在有限时间内趋于无穷大。',
+  'An OpenAI model constructed a three-dimensional incompressible flow that starts at rest and develops unbounded speed in finite time under a smooth external force.',
+  '在这个数学例子中，流体的总能量始终有限。OpenAI 公布了解析证明和 Lean 形式化证明。该构造依赖外力，未涵盖无外力情形。',
+  'The flow retains finite energy throughout. OpenAI released an analytical proof and a Lean formalization. The construction relies on external forcing and does not cover unforced flows.'),
+ item('planar-unit-distances','openai','2026-05-20','https://openai.com/index/model-disproves-discrete-geometry-conjecture/',
+  'AI 推翻平面单位距离问题中的方格猜想','AI disproves a conjecture about unit distances in the plane',
+  'OpenAI 的模型找到一系列平面点集，其中相距恰好一个单位的点对数量远超同等规模的方格排列。',
+  'An OpenAI model found a family of point sets with far more pairs exactly one unit apart than square grids of the same size.',
+  '外部数学家已核查证明。随着点数增加，新构造的优势按点数的正幂增长。这项结果没有给出单位距离点对的精确最大值。',
+  'External mathematicians checked the proof. The improvement factor grows as a positive power of the number of points. The result does not give the exact maximum for a given number of points.'),
+ item('hubble-anomalies','nasa','2026-01-27','https://science.nasa.gov/missions/hubble/ai-unlocks-hundreds-of-cosmic-anomalies-in-hubble-archive/',
+  'AI 从哈勃档案中筛出逾 1,300 个形态异常的天体','AI helps identify over 1,300 unusual objects in Hubble data',
+  '欧洲航天局用 AnomalyMatch 筛查影像，人工确认逾 1,300 个异常天体，其中逾 800 个未见于文献。',
+  'ESA researchers used AnomalyMatch to screen Hubble images. Astronomers confirmed over 1,300 unusual objects, including more than 800 previously undocumented in the literature.',
+  '多数天体是正在合并或相互作用的星系，还有一些呈现引力透镜形成的弧形或环形。研究已发表于《天文学与天体物理学》。',
+  'Most were merging or interacting galaxies. Others showed arcs or rings caused by gravitational lensing. The study appeared in Astronomy & Astrophysics.')
+]

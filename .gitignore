@@ -12,4 +12,10 @@ backend/.env
 web/wrangler.jsonc
 *.log
 *.sqlite*
+site/build/
+site/artifacts/
+site/.dev.vars*
+site/.env*
+site/.tmp/
+site/*.zip
 project.private.config.json

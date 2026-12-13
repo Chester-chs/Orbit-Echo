@@ -1,0 +1,162 @@
+/* Keep the light palette and the original horizon artwork independent of night mode. */
+html[data-theme="dark"]{
+ color-scheme:dark;
+ --bg:#090f20;
+ --ink:#eff5ff;
+ --copy:#c3d1e8;
+ --soft:#a8b9d4;
+ --blue:#9cbfff;
+ --line:#96baff25;
+ --hair:#a8caff30;
+ --edge:inset 0 1px 1px #e4f3ff17,inset 1px 0 1px #b6d8ff09,inset 0 -1px 2px #517cc718;
+ --lift:0 14px 38px -18px #020714b3,0 4px 11px -6px #01061575;
+ --card:0 6px 22px #0106115e;
+ --field:linear-gradient(142deg,#203250ea,#13213ce8);
+ --hover:#88b5ff1c;
+ --active:linear-gradient(155deg,#395d9bdb,#243f76e6 72%,#30528bd9);
+ --ring:#a5caff;
+ background:var(--bg);
+ color:var(--ink);
+ accent-color:#6495ff;
+}
+html[data-theme="dark"] .aurora{background-color:var(--bg);background-image:url('/aurora-night.svg')}
+html[data-theme="dark"] ::selection{color:white;background:#345dba}
+html[data-theme="dark"] :is(button,a,select):focus-visible, html[data-theme="dark"] .choices label:has(:focus-visible){outline-color:var(--ring)}
+html[data-theme="dark"] :is(.controls .search,.address):focus-within{border-color:var(--ring);box-shadow:0 0 0 3px #6da2ff38}
+html[data-theme="dark"] .news-row:has(.name button:focus-visible){outline:2px solid var(--ring);outline-offset:-3px}
+html[data-theme="dark"] :is(.more,.brands button,.big .day):focus-visible{outline-offset:-3px}
+
+/* Navigation. The CSS pill also works while the glass renderer is unavailable. */
+html[data-theme="dark"] header{background:linear-gradient(122deg,#1a2b49ec,#121f39dc 60%,#182747ea);box-shadow:var(--edge),var(--lift)}
+html[data-theme="dark"] .identity{color:var(--ink)}
+html[data-theme="dark"] .identity img{filter:brightness(1.28) saturate(.85) drop-shadow(0 0 9px #5d8bff40)}
+html[data-theme="dark"] .zh-name{color:var(--copy);border-color:#a9c3f245}
+html[data-theme="dark"] :is(nav button,.brands button[aria-pressed],.actions,.zone,.language button){color:var(--copy)}
+html[data-theme="dark"] .language i{color:#7287aa}
+html[data-theme="dark"] :is(.language .on,.language button:hover,.zone:hover,.zone[aria-expanded=true]){color:var(--blue)}
+html[data-theme="dark"] :is(nav button:hover:not([aria-current]),.brands button:hover[aria-pressed=false]){background:var(--hover);color:var(--ink)}
+html[data-theme="dark"] :is(nav button[aria-current],.brands button[aria-pressed=true]){
+ color:#e4efff;background:var(--active);
+ box-shadow:inset 0 1px 1px #d6eaff48,inset 0 0 0 1px #8fbbff40,0 2px 8px #01071f3b;
+}
+html[data-theme="dark"] :is(.nav-shell,.brands):has(.optic-selection.lit) button:is([aria-current],[aria-pressed=true]){box-shadow:none;background:none}
+html[data-theme="dark"] .saved-count{color:#e0edff;background:#88b4ff33}
+html[data-theme="dark"] .primary, html[data-theme="dark"] .primary:hover:not(:disabled){
+ color:#fff;background:linear-gradient(163deg,#5589fb,#315fdf 45%,#264aca);
+ box-shadow:inset 0 1px 1px #d3eeff80,inset 0 -2px 5px #7bc1ff52,0 4px 16px -5px #1c52e599;
+}
+html[data-theme="dark"] .primary:has(.optic-blue.lit){background:#2a56d7}
+html[data-theme="dark"] .primary:hover:not(:disabled){box-shadow:inset 0 1px 1px #e3f1ff91,0 5px 19px -5px #4273ffc9}
+
+/* Keep the planet's light and shadow. Only soften the specular outlines. */
+html[data-theme="dark"] .spot{box-shadow:0 16px 34px -18px #01061ed9,0 3px 10px #00051529}
+html[data-theme="dark"] .planet::after{box-shadow:inset 0 0 0 1px #b1d4ff38,inset 0 1px 2px #d8ecff36,inset 0 0 16px #578eff30}
+html[data-theme="dark"] .planet:has(.lit)::after{box-shadow:inset 0 0 0 1px #b1d4ff26}
+html[data-theme="dark"] :is(.read,.round,.subscribe)::after{
+ box-shadow:inset 0 1px 1px #daeaff50,inset 0 -1px 1px #a5caff38,inset 0 0 0 1px #a0c7ff28;
+}
+html[data-theme="dark"] :is(.read,.round,.subscribe):has(.lit)::after{box-shadow:inset 0 1px 1px #d8eeff33,inset 0 -1px 1px #a3caff2e;background:linear-gradient(160deg,#cbe4ff13,transparent 60%)}
+
+/* Calendar */
+html[data-theme="dark"] :is(.calendar,.stream){background:linear-gradient(132deg,#1b2c4be8,#131f39e0 52%,#101b33f5)}
+html[data-theme="dark"] .calendar:has(.optic-ice.lit){background:#182b4c;border-color:var(--hair)}
+html[data-theme="dark"] .calendar .optic-ice.lit{opacity:.62}
+html[data-theme="dark"] :is(.calendar-head h2 svg,.month,.dates .day,.legend){color:var(--copy)}
+html[data-theme="dark"] :is(.dates>span,.square,.save,.ext){color:var(--soft)}
+html[data-theme="dark"] :is(.month:hover,.save.pinned,.more:hover,.status:hover){color:var(--blue)}
+html[data-theme="dark"] :is(.square,.save,.ext):hover{color:var(--blue);background:var(--hover)}
+html[data-theme="dark"] .day.muted{color:#91a3c1}
+html[data-theme="dark"] .day.marked b{color:var(--ink)}
+html[data-theme="dark"] .day.muted.marked b{color:#b3c5df}
+html[data-theme="dark"] .day:hover b{color:white;background:#42649599}
+html[data-theme="dark"] .day.today b{color:#d5e6ff;background:#31528a91;box-shadow:inset 0 0 0 1px #90beff94}
+html[data-theme="dark"] :is(.dates .day.chosen,.dates:not(:has(.chosen)) .day.today) b{
+ color:#fff;background:linear-gradient(155deg,#588bfa,#2a59da 62%,#2753c9);
+ box-shadow:inset 0 1px 1px #cceaff7a,inset 0 -1px 2px #8acbff57,0 2px 8px #0828a457;
+}
+html[data-theme="dark"] :is(.dots,.legend) i.openai{background:#48d9b8}
+html[data-theme="dark"] :is(.dots,.legend) i.claude{background:#ff9b6b}
+html[data-theme="dark"] :is(.dots,.legend) i.deepseek{background:#77a6ff}
+html[data-theme="dark"] :is(.dots,.legend) i.gemini{background:#bb95ff}
+html[data-theme="dark"] :is(.day.chosen,.dates:not(:has(.chosen)) .day.today) .dots i{background:#fff}
+html[data-theme="dark"] :is(.legend,.news-row,.more,.empty,.big .dates .day){border-color:var(--line)}
+@media(min-width:781px){
+ html[data-theme="dark"] .big .day.muted{background:#02081733}
+ html[data-theme="dark"] .big .dates .day:hover{background:#75a8ff16}
+ html[data-theme="dark"] .big .dates .day.chosen{background:#548bff2e}
+}
+html[data-theme="dark"] :is(.mini,.tag.model){color:#afceff;background:#548fff30}
+html[data-theme="dark"] .mini.openai{color:#84ebce;background:#28b99426}
+html[data-theme="dark"] .mini.claude{color:#ffbc94;background:#f5834e24}
+html[data-theme="dark"] .mini.gemini{color:#dac1ff;background:#a672ff2b}
+
+/* Feed and controls */
+html[data-theme="dark"] :is(.status,.subtext,.result-count,footer,.mobile-meta,.empty){color:var(--soft)}
+html[data-theme="dark"] :is(.news-row time,.menu strong,.filter svg:last-child){color:var(--soft)}
+html[data-theme="dark"] :is(.info p,.banner p,.more){color:var(--copy)}
+html[data-theme="dark"] .clear-date{background:#36517d;color:#e2edff}
+html[data-theme="dark"] .status i{background:#49d8ae;box-shadow:0 0 0 3px #28d2a526}
+html[data-theme="dark"] .status.slow i{background:#ffb66c;box-shadow:0 0 0 3px #efa05226}
+html[data-theme="dark"] :is(.controls .filter,.controls .search,.secondary,.address,.langrow select,.choices label){
+ color:var(--copy);background:var(--field);border-color:#a8c9ff42;box-shadow:var(--edge),0 3px 9px #0107141f;
+}
+html[data-theme="dark"] :is(.controls .filter,.secondary):hover{color:var(--ink);border-color:#8db5f6aa}
+html[data-theme="dark"] .controls .filter:is(.applied,[aria-expanded=true]){color:#dbebff;background:var(--active);border-color:#85b1ff94}
+html[data-theme="dark"] :is(.search,.address) input{color:var(--ink);caret-color:var(--blue)}
+html[data-theme="dark"] :is(.search,.address) input::placeholder{color:var(--soft);opacity:1}
+html[data-theme="dark"] :is(.search>svg,.address svg){color:var(--soft)}
+html[data-theme="dark"] .menu{background:linear-gradient(120deg,#203554,#14223c);color:var(--ink);box-shadow:var(--edge),0 14px 36px #00071880}
+html[data-theme="dark"] .menu button:hover{color:var(--ink);background:var(--hover)}
+html[data-theme="dark"] .menu button:has(svg.lucide-check){color:#c8ddff;background:#628fff29}
+html[data-theme="dark"] .news-row:hover{background:#89b3ff0e}
+html[data-theme="dark"] .name button:hover{color:var(--blue)}
+html[data-theme="dark"] .empty h3{color:var(--ink)}
+html[data-theme="dark"] .avatar{background:#aacaff12;box-shadow:var(--edge),inset 0 0 0 1px #98baff21}
+html[data-theme="dark"] .avatar.claude{background:#f78d521c}
+html[data-theme="dark"] .avatar.deepseek{background:#4281ff26}
+html[data-theme="dark"] .avatar.gemini{background:#a68eff1a}
+html[data-theme="dark"] :is(.avatar.openai img,img.openai){filter:brightness(0) invert(.96)}
+html[data-theme="dark"] :is(.avatar.deepseek img,img.deepseek){filter:brightness(1.45) saturate(.82)}
+html[data-theme="dark"] :is(.picked,[aria-pressed=true]) img.deepseek{filter:brightness(1.75) saturate(.75)}
+html[data-theme="dark"] :is(.avatar.claude img,img.claude,.avatar.gemini img,img.gemini){filter:brightness(1.15)}
+html[data-theme="dark"] .tag.feature{color:#dbbeff;background:#aa75ff29}
+html[data-theme="dark"] .tag.access{color:#ffca8b;background:#ec973726}
+html[data-theme="dark"] .tag.project{color:#80e8cb;background:#2ad3a423}
+html[data-theme="dark"] .banner{background:linear-gradient(123deg,#172d52,#1c2b50 55%,#141f3b);border-color:var(--hair)}
+html[data-theme="dark"] .banner-icon{color:#b0cbff;background:#6896ff24;box-shadow:var(--edge)}
+html[data-theme="dark"] .banner button{background:#85aeff1a;color:#bdd6ff}
+html[data-theme="dark"] .banner button:hover{background:#85aeff30;color:var(--ink)}
+@media(max-width:780px){
+ html[data-theme="dark"] .banner button, html[data-theme="dark"] .banner button:hover{background:none;box-shadow:none}
+}
+
+/* Details, subscription and status messages */
+html[data-theme="dark"] .dialog{color:var(--ink);background:linear-gradient(145deg,#1b2c49fa,#101c34f5);box-shadow:var(--edge),0 30px 100px #010515b8}
+html[data-theme="dark"] dialog::backdrop{background:#0106129c}
+html[data-theme="dark"] .dialog-content .close{background:#8cafff1a;color:var(--copy)}
+html[data-theme="dark"] .dialog-content .close:hover{background:#83acff33;color:var(--ink)}
+html[data-theme="dark"] .dialog-content p{color:var(--copy)}
+html[data-theme="dark"] :is(.dialog-content time,.dialog-content .credits,.dialog-content .assist,.loading,.unsub){color:var(--soft)}
+html[data-theme="dark"] :is(.field-label,.langrow label,.langrow select){color:var(--ink)}
+html[data-theme="dark"] .langrow option{color:var(--ink);background:#152540}
+html[data-theme="dark"] .choices label:hover{border-color:#9bbffc8a}
+html[data-theme="dark"] .choices label.picked{background:var(--active);border-color:#84afffb8;color:#e6efff;box-shadow:var(--edge)}
+html[data-theme="dark"] .choices i{color:transparent;border-color:#98afcfad;background:#09162755}
+html[data-theme="dark"] .choices label:not(.picked) i svg{visibility:hidden}
+html[data-theme="dark"] .choices .picked i{color:white;background:#315fdb;border-color:#8eb5ff}
+html[data-theme="dark"] .bound{color:#8dedcf;background:#37d2a51a}
+html[data-theme="dark"] .dialog-content p.outcome{color:#86e8c3}
+html[data-theme="dark"] :is(.dialog-content p.error,.unsub button:hover,.unsub .danger){color:#ff99a8}
+html[data-theme="dark"] .toast{color:var(--ink);border-color:#9cbfff4f;background:#22385bf5;box-shadow:var(--edge),var(--card)}
+
+@media(prefers-reduced-transparency:reduce),(forced-colors:active){
+ html[data-theme="dark"] :is(header,.calendar,.stream,.banner,.menu,.dialog,.controls .search,.controls .filter,.read,.round,.address,.langrow select,.choices label,.secondary,.banner button,.toast){
+  background:#14223c;color:var(--ink);border-color:#536989;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;
+ }
+ html[data-theme="dark"] :is(nav button[aria-current],.brands button[aria-pressed=true],.choices label.picked,.controls .filter:is(.applied,[aria-expanded=true])){background:#28477a;color:white}
+ html[data-theme="dark"] .planet::after, html[data-theme="dark"] .read::after, html[data-theme="dark"] .round::after, html[data-theme="dark"] .subscribe::after{box-shadow:none}
+ html[data-theme="dark"] dialog::backdrop{background:#050b18;backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+@media(forced-colors:active){
+ html[data-theme="dark"] .choices label.picked, html[data-theme="dark"] .day.chosen b, html[data-theme="dark"] .day.today b{outline:1px solid Highlight}
+}

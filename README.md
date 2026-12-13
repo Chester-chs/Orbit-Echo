@@ -1,42 +1,32 @@
-# Codex Echo
+# Orbit Echo
 
 **English** | [简体中文](README.zh-CN.md)
 
-Codex reset plans, completion updates, a history calendar and collected Tibo posts — in one page, with optional Bark alerts for iPhone.
+**[AI updates](https://nova-echo.chqua75.workers.dev/) · [Codex resets](https://nova-echo.chqua75.workers.dev/#codex)**
 
-**[Open website](https://echo-radar.pages.dev/) · [Set up Bark](docs/BARK_SETUP.en.md)**
+Orbit Echo brings the Nova Echo release feed and the Codex Echo reset tracker into one bilingual interface. Switch sections in the top bar without losing your filters.
 
-![Codex Echo website preview](docs/images/desktop-en.png)
+- **AI updates** covers OpenAI, Claude, DeepSeek and Gemini, significant research and model availability. Search the archive, browse the calendar, reorder providers and save releases in your browser. OpenAI mathematics manuscripts awaiting review are labeled.
+- **Codex resets** shows reset plans, observations and confirmations, a calendar, forecast history, time conversion and searchable Tibo posts. Forecasts are third-party estimates. Public records cannot determine your personal quota.
+- **Notifications** keep their existing settings. AI subscriptions are managed on Orbit Echo. The Codex alert button opens the [existing Codex Echo site](https://pulse-radar.chesterchs.chatgpt.site/). Switching sections does not create a subscription.
 
-## Features
+## Run locally
 
-- Reset countdowns and completion updates, with source links.
-- London / Beijing / UTC time, English / Chinese, and saved preferences.
-- Announcement history, calendar and Tibo posts.
-- Your own Bark subscription: reset and forecast alerts, adjustable threshold, and unsubscribe anytime.
+Use Node.js 24. Run these commands from the repository root.
 
-## Get started
+```sh
+npm ci --prefix site
+npm test --prefix site
+npm run build --prefix site
+npm run preview --prefix site
+```
 
-1. Install [Bark](https://github.com/Finb/Bark) on your iPhone and allow Lock Screen notifications.
-2. Copy your Bark push address.
-3. Open the website → **Phone alerts from the cloud** → paste the address → **Connect and save**.
-4. Send a test notification and check your Lock Screen.
+Open [the local preview](http://127.0.0.1:4177). It serves the curated AI archive and reads the public Codex feed. Preview mode does not accept Bark addresses. The production publisher and its credentials are separate from this repository.
 
-**Bark works with the website closed and your computer off.** A recognized plan triggers an alert; matching completion evidence triggers another, even if the reset happens early. Duplicate confirmations are suppressed. Page notifications require the page to stay running.
+## Project map
 
-[Step-by-step Bark guide](docs/BARK_SETUP.en.md) · [Optional personal GitHub notifier](docs/GITHUB_BARK.en.md)
+- [Combined website](site/README.md) includes the Vue interface, read-only Codex routes, the AI feed and subscription service.
+- [Original Codex modules](src/lib/) implement reset interpretation, time zones and source normalization. The original client, collector and tests are retained. Run `npm ci`, `npm test` and `npm run build` for that project.
+- [Codex tracking](docs/MINUTE_DISCOVERY.en.md) · [Bark setup](docs/BARK_SETUP.en.md) · [Optional GitHub notifier](docs/GITHUB_BARK.en.md)
 
-## Good to know
-
-- Once upstream data is available, website updates and cloud alerts normally take about **1–4 minutes**; upstream delays are additional. Posts may be missing, and unfamiliar wording may not be recognized.
-- Forecasts are third-party estimates. Plans are not completed resets; completion requires source evidence.
-- This independent project is not affiliated with OpenAI and does not monitor your account. Your personal allowance may differ; calendar counts are announcement counts.
-- Website subscriptions are currently free with limited capacity. Keep your Bark address private.
-
-## Development
-
-Node.js 24+: run `npm ci`, `npm test`, then `npm run build`.
-
-[Collection and deployment](docs/MINUTE_DISCOVERY.en.md) · [Optional Queues](docs/CLOUDFLARE_QUEUES.en.md) · [MIT License](LICENSE)
-
-Data includes [codex-reset.com](https://codex-reset.com) and [AIPlanWatch](https://codex-reset.aiplanwatch.com/). Thanks to [Bark](https://github.com/Finb/Bark) and the [open-source dependencies](licenses/).
+Independent project. Sources include [codex-reset.com](https://codex-reset.com/) and [AIPlanWatch](https://codex-reset.aiplanwatch.com/). All provider names and marks are used for identification. [License](LICENSE).

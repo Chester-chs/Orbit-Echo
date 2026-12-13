@@ -34,8 +34,10 @@ test('validated completion survives missing and older successful responses and r
  const {feed}=await load();assert.equal(getResetPlanState(feed.posts,at+2000,feed.resetConfirmation).phase,'completed');
 });
 
-test('an incomplete copy of a known terminal post cannot revive its countdown',async()=>{
+test('an incomplete copy of a known terminal post cannot revive its countdown',async(t)=>{
  const at=Date.parse('2026-10-17T16:00:00Z'),id='2111492738025959922',url='https://x.com/thsottiaux/status/'+id;
+ // Replay the response while the terminal post is still within the seven-day cache window.
+ t.mock.method(Date,'now',()=>at+2000);
  const plan={id,url,postedAt:new Date(at-3600000).toISOString(),original:'We will reset in 5 hours.',textStatus:'mirror',category:'schedule',resetType:'automatic'};
  const done={...plan,id:'2111492738025959923',url:url.replace(id,'2111492738025959923'),postedAt:new Date(at).toISOString(),original:'The reset is complete.'};
  let latest=done;

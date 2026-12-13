@@ -1,42 +1,32 @@
-# Codex 回响
+# Orbit Echo · 星轨
 
 [English](README.md) | **简体中文**
 
-在一页查看 Codex 重置计划、完成状态、历史日历和已收录的 Tibo 推文，也可通过 Bark 接收 iPhone 提醒。
+**[AI 动态](https://nova-echo.chqua75.workers.dev/) · [Codex 重置](https://nova-echo.chqua75.workers.dev/#codex)**
 
-**[打开网页](https://echo-radar.pages.dev/) · [设置 Bark 提醒](docs/BARK_SETUP.md)**
+星轨把 Nova Echo 的 AI 动态和 Codex 回响的重置记录放在同一个页面。点击顶栏即可切换，切回时保留原来的筛选条件。
 
-![Codex 回响网页预览](docs/images/desktop-en.png)
+- **AI 动态**收录 OpenAI、Claude、DeepSeek、Gemini 的重要发布和 AI 参与的重大科研进展。可按日期查阅、搜索、收藏或直接拖动厂商标签排序。尚待审查的 OpenAI 数学手稿标注「待复核」。
+- **Codex 重置**提供计划倒计时、重置记录、日历、预测历史、时区换算和 Tibo 推文检索。预测来自第三方，个人额度以账号显示为准。
+- **手机提醒**沿用原有服务。AI 订阅在星轨管理，Codex 提醒入口会打开[原站](https://pulse-radar.chesterchs.chatgpt.site/)。切换板块不会自动订阅或改变已有设置。
 
-## 主要功能
+## 本地运行
 
-- 重置倒计时和完成提示，附来源链接。
-- 支持伦敦／北京／UTC 时区、中英文切换，并记住选择。
-- 公告历史、日历和 Tibo 推文。
-- 独立绑定 Bark：选择重置或预测提醒、调整阈值、随时退订。
+使用 Node.js 24，在仓库根目录运行以下命令。
 
-## 开始使用
+```sh
+npm ci --prefix site
+npm test --prefix site
+npm run build --prefix site
+npm run preview --prefix site
+```
 
-1. 在 iPhone 安装 [Bark](https://github.com/Finb/Bark)，允许锁屏通知。
-2. 复制 Bark 中的推送地址。
-3. 打开网页 → **手机云端提醒** → 粘贴地址 → **绑定并保存**。
-4. 发送测试通知，确认锁屏收到消息。
+[本地预览](http://127.0.0.1:4177)展示 AI 历史选录及公开的 Codex 数据，不接受真实设备地址。生产环境的私有发布任务和凭据单独管理。
 
-**Bark 提醒不需要开着网页或电脑。** 识别到计划时提醒一次，收到对应完成证据后再提醒一次，提前完成也适用；重复确认会去重。页面提醒则必须保持页面运行。
+## 项目结构
 
-[Bark 分步教程](docs/BARK_SETUP.md) · [可选：GitHub 自助提醒](docs/GITHUB_BARK.md)
+- [合并站](site/README.md)包含 Vue 界面、Codex 公开数据读取、AI 动态和订阅服务。
+- [Codex 原有模块](src/lib/)负责解析重置计划、时间与公开数据。原客户端、采集器和测试保留在根项目，可用 `npm ci`、`npm test`、`npm run build` 单独验证。
+- [Codex 采集说明](docs/MINUTE_DISCOVERY.md) · [Bark 设置](docs/BARK_SETUP.md) · [可选 GitHub 自助提醒](docs/GITHUB_BARK.md)
 
-## 使用须知
-
-- 上游提供数据后，网页更新和云端提醒通常约 **1–4 分钟**；上游延迟另算。推文可能遗漏，未覆盖的措辞可能无法识别。
-- 预测是第三方估计；计划不代表已完成，完成状态需要来源证据。
-- 本项目独立于 OpenAI，不监测个人账号。你的额度以账号显示为准，日历统计的是公告数量。
-- 网页订阅目前免费、名额有限。请勿公开 Bark 地址。
-
-## 开发
-
-需要 Node.js 24+：依次运行 `npm ci`、`npm test`、`npm run build`。
-
-[采集与部署](docs/MINUTE_DISCOVERY.md) · [可选 Queues 配置](docs/CLOUDFLARE_QUEUES.md) · [MIT 许可](LICENSE)
-
-数据来源包括 [codex-reset.com](https://codex-reset.com) 和 [AIPlanWatch](https://codex-reset.aiplanwatch.com/)。感谢 [Bark](https://github.com/Finb/Bark) 及[开源依赖](licenses/)。
+独立项目。数据来源包括 [codex-reset.com](https://codex-reset.com/) 和 [AIPlanWatch](https://codex-reset.aiplanwatch.com/)。各厂商品牌仅用于标识来源。[许可证](LICENSE)。

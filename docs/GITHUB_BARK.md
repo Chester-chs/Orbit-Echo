@@ -7,7 +7,7 @@
 ## 配置步骤
 
 1. **准备 Bark。** 按[这里](BARK_SETUP.md#1-准备-bark)安装并允许锁屏通知，复制自己的真实推送地址。
-2. **创建自己的仓库。** 登录 GitHub，打开 [Codex Echo](https://github.com/Chester-chs/Codex-Echo)，点击 **Use this template → Create a new repository**。选择自己的账号，填写名称（如 `my-codex-alerts`），选 **Public** 使用标准免费运行资源，不勾选 **Include all branches**。后续操作都在新仓库中完成。
+2. **创建自己的仓库。** 登录 GitHub，打开 [Orbit Echo](https://github.com/Chester-chs/Orbit-Echo)，点击 **Use this template → Create a new repository**。选择自己的账号，填写名称（如 `my-codex-alerts`），选 **Public** 使用标准免费运行资源，不勾选 **Include all branches**。后续操作都在新仓库中完成。
 3. **保存密钥。** 打开 **Settings → Secrets and variables → Actions → Secrets → New repository secret**。Name 填 `BARK_DEVICE_KEY`，Secret 粘贴 Bark 推送地址，点击 **Add secret**。不要放进 Variables、代码或评论。
 4. **发送一次测试。** 打开 **Actions → Personal Bark alerts**（不是 **Check**），若提示则启用工作流。点击 **Run workflow**，选择 `main`，勾选 **Send one test notification to your configured Bark device**，运行一次。锁屏确认收到通知。
 

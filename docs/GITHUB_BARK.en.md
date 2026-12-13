@@ -7,7 +7,7 @@ For most people, [connecting Bark on the website](BARK_SETUP.en.md) is easier. T
 ## Setup
 
 1. **Prepare Bark.** Install it and enable Lock Screen notifications as described [here](BARK_SETUP.en.md#1-prepare-bark). Copy your real push address.
-2. **Create your repository.** Sign in to GitHub, open [Codex Echo](https://github.com/Chester-chs/Codex-Echo), then select **Use this template → Create a new repository**. Choose your own account, a name such as `my-codex-alerts`, and **Public** for standard free hosted runners. Leave **Include all branches** off. Continue in your new repository.
+2. **Create your repository.** Sign in to GitHub, open [Orbit Echo](https://github.com/Chester-chs/Orbit-Echo), then select **Use this template → Create a new repository**. Choose your own account, a name such as `my-codex-alerts`, and **Public** for standard free hosted runners. Leave **Include all branches** off. Continue in your new repository.
 3. **Save the secret.** Go to **Settings → Secrets and variables → Actions → Secrets → New repository secret**. Name: `BARK_DEVICE_KEY`. Secret: your Bark push address. Select **Add secret**. Do not put it in Variables, code or comments.
 4. **Send one test.** Open **Actions → Personal Bark alerts** (not **Check**). Enable workflows if prompted. Select **Run workflow**, choose `main`, enable **Send one test notification to your configured Bark device**, then run once. Lock your iPhone and confirm receipt.
 
