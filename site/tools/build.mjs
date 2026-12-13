@@ -4,6 +4,8 @@ import {build} from 'esbuild'
 const assets=Object.create(null)
 const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.webp':'image/webp','.txt':'text/plain; charset=utf-8'}
 mkdirSync('build',{recursive:true})
+mkdirSync('build/pages',{recursive:true})
+writeFileSync('build/pages/_worker.js',readFileSync('server/entry.mjs'))
 assets['/static/pulse.png']={mime:'image/png',encoded:true,body:readFileSync('../src/static/pulse.png','base64')}
 const contents=p=>readFileSync(p,'utf8')
 writeFileSync('dist/licenses.txt',[

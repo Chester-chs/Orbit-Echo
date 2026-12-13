@@ -3,16 +3,24 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {randomBytes} from 'node:crypto'
 
-const host='https://orbit.chqua75.workers.dev'
+const host='https://orbit-echo.pages.dev'
 const entry=JSON.parse(readFileSync('entry.wrangler.jsonc','utf8'))
-assert.deepEqual(entry.services,[{binding:'WEB',service:'nova-echo'}])
+assert.deepEqual(entry.services,[{binding:'WEB',service:'nova-echo'},{binding:'CODEX',service:'pulse-radar-api'}])
+const entryCode=readFileSync(entry.pages_build_output_dir+'/_worker.js','utf8')
+assert.equal(entryCode,readFileSync('server/entry.mjs','utf8'))
 const pushes=[]
 const settings=JSON.parse(readFileSync('wrangler.jsonc','utf8'))
 assert.deepEqual(settings.services,[{binding:'CODEX_PUBLIC',service:'pulse-radar-api'}])
 const publicCalls=[]
 const local=new Miniflare(convertV4MiniflareOptions({workers:[{
- name:entry.name,modules:true,script:readFileSync(entry.main,'utf8'),compatibilityDate:entry.compatibility_date,
- serviceBindings:{WEB:'nova-echo'}
+ name:entry.name,modules:true,script:entryCode,compatibilityDate:entry.compatibility_date,
+ serviceBindings:{WEB:'nova-echo',CODEX:async request=>{
+  assert.equal(request.headers.get('Origin'),host)
+  assert.equal(request.headers.get('Authorization'),'Bearer example')
+  assert.ok(!request.headers.has('Cookie'))
+  assert.equal(new URL(request.url).pathname,'/api/bark/subscription')
+  return Response.json({bound:true})
+ }}
 },{
  name:'nova-echo',modules:true,script:readFileSync('build/worker.js','utf8'),compatibilityDate:settings.compatibility_date,
  durableObjects:{HUB:{className:'ReleaseHub',useSQLite:true}},bindings:{BARK_CIPHER_SECRET:randomBytes(32).toString('hex')},
@@ -39,6 +47,8 @@ const local=new Miniflare(convertV4MiniflareOptions({workers:[{
 }]}))
 try{
  const pub=await local.getWorker('test-publisher')
+ const managed=await local.dispatchFetch(host+'/api/bark/subscription',{headers:{Authorization:'Bearer example',Cookie:'fake'}})
+ assert.equal((await managed.json()).bound,true)
  const original=await local.getWorker('nova-echo')
  const redirect=await original.fetch('https://nova-echo.chqua75.workers.dev/?untrusted=1',{redirect:'manual'})
  assert.equal(redirect.status,302)

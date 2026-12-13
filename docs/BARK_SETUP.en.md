@@ -12,7 +12,7 @@ Copy your push address from Bark. It looks like `https://api.day.app/YOUR_DEVICE
 
 ## 2. Connect and save
 
-Open [Codex resets on Orbit Echo](https://orbit.chqua75.workers.dev/#codex) and select **Alerts** in the top bar. Existing subscriptions keep working. Reconnect in a new browser only to manage settings.
+Open [Codex resets on Orbit Echo](https://orbit-echo.pages.dev/#codex) and select **Alerts** in the top bar. Existing subscriptions keep working. Reconnect in a new browser only to manage settings.
 
 1. Paste your Bark address.
 2. Choose **Reset news**, **Forecasts**, or both.

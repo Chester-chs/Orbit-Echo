@@ -1,5 +1,5 @@
 const STORAGE='echo:bark:management:v1';
-export function createVisitorBarkClient({base='https://pulse-radar-api.chqua75.workers.dev/api',storage,fetcher=fetch}={}){
+export function createVisitorBarkClient({base='/api',storage,fetcher=fetch}={}){
  let token='',persistent=true;try{token=storage?.getItem(STORAGE)||'';}catch{}
  async function request(path='',method='GET',data){
   const requestToken=token;

@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-**[AI 动态](https://orbit.chqua75.workers.dev/) · [Codex 重置](https://orbit.chqua75.workers.dev/#codex)**
+**[AI 动态](https://orbit-echo.pages.dev/) · [Codex 重置](https://orbit-echo.pages.dev/#codex)**
 
 星轨把 Nova Echo 的 AI 动态和 Codex 回响的重置记录放在同一个页面。点击顶栏即可切换，切回时保留原来的筛选条件。
 

@@ -4,8 +4,8 @@ import {launch} from './shots.mjs'
 import {assets} from '../build/assets.mjs'
 import {respond} from '../server/router.mjs'
 
-const origin='https://orbit.chqua75.workers.dev'
-const subscription='https://pulse-radar-api.chqua75.workers.dev/api/bark/subscription'
+const origin='https://orbit-echo.pages.dev'
+const subscription=origin+'/api/bark/subscription'
 const device='synthetic-browser-device'
 const calls=[]
 const browser=await launch()
@@ -19,7 +19,7 @@ try{
  page.on('pageerror',()=>errors.push('page error'))
  await page.route('**/*',async route=>{
   const request=route.request(),url=request.url(),method=request.method()
-  if(new URL(url).origin===origin&&method==='GET'){
+  if(new URL(url).origin===origin&&method==='GET'&&url!==subscription){
    const res=await respond(new Request(url),assets,()=>local,async()=>Response.json({status:'live',posts:[],resets:[],signals:[]}))
    return route.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:Buffer.from(await res.arrayBuffer())})
   }

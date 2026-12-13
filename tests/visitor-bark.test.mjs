@@ -105,10 +105,10 @@ test('malformed preferences, forged recipients, invalid provider keys and hostil
  const r=await handleVisitorRequest(request('','POST',{deviceAddress:'invalid-device-001',requestId:'bad-request-003',settings:prefs(),consentVersion:'bark-v1'}),e,{now:NOW,fetcher:async()=>Response.json({code:400})});assert.equal(r.status,400);
  assert.equal(e.NOTIFY_DB.sql.prepare('SELECT count(*) AS n FROM bark_subscriptions').get().n,0);
  const options=await handleVisitorRequest(request('','OPTIONS'),e);assert.equal(options.status,204);assert.equal(options.headers.get('Access-Control-Allow-Origin'),origin);
- const orbit='https://orbit.chqua75.workers.dev';
+ const orbit='https://orbit-echo.pages.dev';
  const approved=await handleVisitorRequest(request('','OPTIONS',null,null,orbit),e);
  assert.equal(approved.status,204);assert.equal(approved.headers.get('Access-Control-Allow-Origin'),orbit);
- for(const denied of [orbit+'.example.org','http://orbit.chqua75.workers.dev','https://nova-echo.chqua75.workers.dev']){
+ for(const denied of [orbit+'.example.org','http://orbit-echo.pages.dev','https://nova-echo.chqua75.workers.dev']){
   const response=await handleVisitorRequest(request('','OPTIONS',null,null,denied),e);
   assert.equal(response.status,403);assert.equal(response.headers.has('Access-Control-Allow-Origin'),false);
  }

@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-**[AI updates](https://orbit.chqua75.workers.dev/) · [Codex resets](https://orbit.chqua75.workers.dev/#codex)**
+**[AI updates](https://orbit-echo.pages.dev/) · [Codex resets](https://orbit-echo.pages.dev/#codex)**
 
 Orbit Echo brings the Nova Echo release feed and the Codex Echo reset tracker into one bilingual interface. Switch sections in the top bar without losing your filters.
 

@@ -1,9 +1,6 @@
 {
-  "name":"orbit",
-  "main":"server/entry.mjs",
+  "name":"orbit-echo",
+  "pages_build_output_dir":"./build/pages",
   "compatibility_date":"2026-10-11",
-  "services":[{"binding":"WEB","service":"nova-echo"}],
-  "workers_dev":true,
-  "preview_urls":false,
-  "observability":{"enabled":false}
+  "services":[{"binding":"WEB","service":"nova-echo"},{"binding":"CODEX","service":"pulse-radar-api"}]
 }

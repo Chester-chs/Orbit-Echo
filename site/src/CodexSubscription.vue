@@ -33,7 +33,7 @@ async function request(action){
  confirming.value=false
  try{
   if(action==='load'&&!client.hasSession())return
-  if(location.origin!=='https://orbit.chqua75.workers.dev')throw {code:'local'}
+  if(location.origin!=='https://orbit-echo.pages.dev')throw {code:'local'}
   let data
   if(action==='load')data=await client.load()
   else if(action==='bind'){

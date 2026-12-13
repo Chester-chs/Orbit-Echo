@@ -6,7 +6,7 @@ const safeHeaders={
  'Cross-Origin-Opener-Policy':'same-origin',
  'X-Frame-Options':'DENY',
  'Strict-Transport-Security':'max-age=31536000',
- 'Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'self' https://pulse-radar-api.chqua75.workers.dev/api/bark/subscription https://pulse-radar-api.chqua75.workers.dev/api/bark/subscription/test; style-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'",
+ 'Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'",
  'Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=()'
 }
 const fail=(status,code)=>Response.json({error:code},{status,headers:{...safeHeaders,'Cache-Control':'no-store'}})
@@ -14,7 +14,7 @@ export async function respond(request,assets,bind,fetcher=fetch){
  const url=new URL(request.url),path=url.pathname
  if(url.hostname==='nova-echo.chqua75.workers.dev'){
   if(!['GET','HEAD'].includes(request.method))return fail(410,'site_moved')
-  return new Response(null,{status:302,headers:{...safeHeaders,'Cache-Control':'no-store',Location:'https://orbit.chqua75.workers.dev/'}})
+  return new Response(null,{status:302,headers:{...safeHeaders,'Cache-Control':'no-store',Location:'https://orbit-echo.pages.dev/'}})
  }
  if(url.protocol!=='https:'&&!['127.0.0.1','localhost'].includes(url.hostname))return fail(400,'https_required')
  try{

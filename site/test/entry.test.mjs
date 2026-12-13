@@ -2,9 +2,33 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {barkAddress} from '../src/bark-address.mjs'
 import entry from '../server/entry.mjs'
+import moved from '../server/moved.mjs'
 import {respond} from '../server/router.mjs'
-const site='https://orbit.chqua75.workers.dev'
+const site='https://orbit-echo.pages.dev'
 const sample='https://api.day.app/sample-only-key'
+test('old bookmarks redirect without forwarding query data or re-submitting writes',()=>{
+ const old='https://old.example/?device=example'
+ assert.equal(moved.fetch(new Request(old)).headers.get('Location'),site+'/')
+ assert.equal(moved.fetch(new Request(old,{method:'POST'})).status,410)
+})
+test('Codex only receives permitted subscription requests and no AI cookies',()=>{
+ const base=site+'/api/bark/subscription'
+ const stub={CODEX:{fetch:(url,options)=>new Request(url,options)}}
+ const request=(method,origin,extra='')=>entry.fetch(new Request(base+extra,{method,headers:{origin,authorization:'Bearer example',cookie:'example', 'X-Unknown':'ignored'}}),stub)
+ for(const method of ['POST','PATCH','DELETE','GET']){
+  const sent=request(method,site)
+  assert.equal(sent.url,base)
+  assert.equal(sent.method,method)
+  assert.equal(sent.headers.get('authorization'),'Bearer example')
+  assert.ok(!sent.headers.has('cookie')&&!sent.headers.has('X-Unknown'))
+  assert.equal(request(method,site+'.invalid').status,403)
+ }
+ assert.equal(entry.fetch(new Request(base,{method:'POST'}),stub).status,403)
+ assert.equal(request('POST',site,'/test').url,base+'/test')
+ assert.equal(request('GET',site,'/test').status,405)
+ assert.equal(request('GET',site,'?key=example').status,400)
+ assert.equal(request('GET',site,'/admin').status,404)
+})
 test('extract device address without opening sample URLs',()=>{
  for(const v of ['sample-only-key',sample,sample+'/title/body?ttl=600',"curl -X GET '"+sample+"/title/body?group=example&ttl=600'"])
   assert.equal(barkAddress(v),sample)
