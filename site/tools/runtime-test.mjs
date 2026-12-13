@@ -3,12 +3,17 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {randomBytes} from 'node:crypto'
 
-const host='https://nova.example.test'
+const host='https://orbit.chqua75.workers.dev'
+const entry=JSON.parse(readFileSync('entry.wrangler.jsonc','utf8'))
+assert.deepEqual(entry.services,[{binding:'WEB',service:'nova-echo'}])
 const pushes=[]
 const settings=JSON.parse(readFileSync('wrangler.jsonc','utf8'))
 assert.deepEqual(settings.services,[{binding:'CODEX_PUBLIC',service:'pulse-radar-api'}])
 const publicCalls=[]
 const local=new Miniflare(convertV4MiniflareOptions({workers:[{
+ name:entry.name,modules:true,script:readFileSync(entry.main,'utf8'),compatibilityDate:entry.compatibility_date,
+ serviceBindings:{WEB:'nova-echo'}
+},{
  name:'nova-echo',modules:true,script:readFileSync('build/worker.js','utf8'),compatibilityDate:settings.compatibility_date,
  durableObjects:{HUB:{className:'ReleaseHub',useSQLite:true}},bindings:{BARK_CIPHER_SECRET:randomBytes(32).toString('hex')},
  serviceBindings:{CODEX_PUBLIC:async request=>{
@@ -34,6 +39,13 @@ const local=new Miniflare(convertV4MiniflareOptions({workers:[{
 }]}))
 try{
  const pub=await local.getWorker('test-publisher')
+ const original=await local.getWorker('nova-echo')
+ const redirect=await original.fetch('https://nova-echo.chqua75.workers.dev/?untrusted=1',{redirect:'manual'})
+ assert.equal(redirect.status,302)
+ assert.equal(redirect.headers.get('location'),host+'/')
+ assert.equal((await local.dispatchFetch(host+'/api/admin')).status,404)
+ assert.equal((await local.dispatchFetch(host+'/api/bark/bind',{method:'POST',headers:{origin:'https://example.org'}})).status,403)
+ assert.equal((await local.dispatchFetch(host+'/api/feed?arbitrary=1')).status,400)
  const call=(path,method='GET',data,cookie)=>local.dispatchFetch(host+path,{method,headers:{origin:host,'content-type':'application/json',...(cookie?{cookie}:{})},...(data?{body:JSON.stringify(data)}:{})})
  const initial=await (await call('/api/feed')).json()
  assert.ok(initial.items?.length>10)

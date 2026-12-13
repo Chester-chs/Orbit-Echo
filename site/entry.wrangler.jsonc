@@ -1,0 +1,9 @@
+{
+  "name":"orbit",
+  "main":"server/entry.mjs",
+  "compatibility_date":"2026-10-11",
+  "services":[{"binding":"WEB","service":"nova-echo"}],
+  "workers_dev":true,
+  "preview_urls":false,
+  "observability":{"enabled":false}
+}

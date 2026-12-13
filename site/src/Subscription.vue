@@ -2,6 +2,7 @@
 import {onMounted,ref,computed} from 'vue'
 import {Check, Smartphone, Bell, Send, LockKeyhole, ArrowUpRight, LoaderCircle, CircleCheck} from '@lucide/vue'
 import {t,lang,category,icons,groups,brands,productTopics} from './ui.js'
+import {barkAddress} from './bark-address.mjs'
 
 const emit=defineEmits(['bound'])
 const address=ref(''),bound=ref(false),pending=ref('load'),failed=ref(false)
@@ -25,11 +26,11 @@ const warnings={
 const preferencesValid=computed(()=>fav.value.categories.length&&(fav.value.orgs.length||fav.value.categories.every(k=>k==='science')))
 async function request(action){
  note.value='';error.value='';pending.value=action
- if(action==='bind'&&!/^(?:https:\/\/api\.day\.app\/)?[a-zA-Z0-9_-]{8,200}(?:[/?#].*)?$/i.test(address.value.trim())){
+ if(action==='bind'&&!barkAddress(address.value)){
    error.value=t(...warnings.invalid_device);pending.value='';return
  }
  const method={load:'GET',save:'PATCH',bind:'POST',test:'POST',delete:'DELETE'}[action]
- const payload=action==='save'?{prefs:fav.value}:action==='bind'?{prefs:fav.value,address:address.value.trim()}:{}
+ const payload=action==='save'?{prefs:fav.value}:action==='bind'?{prefs:fav.value,address:barkAddress(address.value)}:{}
  try{
   const endpoint='/api/bark'+({test:'/test',bind:'/bind'}[action]||'')
   const res=await fetch(endpoint,{method,headers:{'Content-Type':'application/json'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(16000),body:method==='GET'?undefined:JSON.stringify(payload)})

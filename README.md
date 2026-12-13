@@ -2,13 +2,13 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-**[AI updates](https://nova-echo.chqua75.workers.dev/) · [Codex resets](https://nova-echo.chqua75.workers.dev/#codex)**
+**[AI updates](https://orbit.chqua75.workers.dev/) · [Codex resets](https://orbit.chqua75.workers.dev/#codex)**
 
 Orbit Echo brings the Nova Echo release feed and the Codex Echo reset tracker into one bilingual interface. Switch sections in the top bar without losing your filters.
 
 - **AI updates** covers OpenAI, Claude, DeepSeek and Gemini, significant research and model availability. Search the archive, browse the calendar, reorder providers and save releases in your browser. OpenAI mathematics manuscripts awaiting review are labeled.
 - **Codex resets** shows reset plans, observations and confirmations, a calendar, forecast history, time conversion and searchable Tibo posts. Forecasts are third-party estimates. Public records cannot determine your personal quota.
-- **Notifications** keep their existing settings. AI subscriptions are managed on Orbit Echo. The Codex alert button opens the [existing Codex Echo site](https://pulse-radar.chesterchs.chatgpt.site/). Switching sections does not create a subscription.
+- **Public access** works on mobile and desktop without signing in. Both sections manage their own Bark alerts. Existing notifications continue. Reconnect a device on the new site or in a different browser only to manage its settings.
 
 ## Run locally
 

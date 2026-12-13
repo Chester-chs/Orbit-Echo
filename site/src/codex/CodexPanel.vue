@@ -19,7 +19,8 @@ import {
 } from './codex-data.mjs'
 import './codex.css'
 
-const props = defineProps({active: {type: Boolean, default: true}})
+const props = defineProps({active: {type: Boolean, default: true},linkedRecord:String})
+let initialRecord = props.linkedRecord
 const emit = defineEmits(['subscribe'])
 const c = key => overviewMessages[lang.value][key]
 const stamp = value => formatTime(typeof value === 'number' ? new Date(value).toISOString() : value, lang.value, zone.value)
@@ -220,6 +221,11 @@ async function refresh() {
     if (disposed) return
     now.value = Date.now()
     snapshot.value = result
+    if(initialRecord){
+      const row=posts.value.find(item=>String(item.id)===initialRecord)
+      initialRecord=null
+      if(row&&props.active&&!modal.value&&!document.querySelector('dialog[open]'))openDialog('post',row)
+    }
     if (armed.value) notify()
   } finally { loading.value = false }
 }
@@ -416,9 +422,9 @@ onUnmounted(() => {
   <section class="banner">
     <span class="banner-icon"><BellRing :size="23"/></span>
     <div><h3>{{t('Codex 重置提醒','Codex reset alerts')}}</h3>
-      <p>{{t('已有的 Bark 订阅继续生效，可以在原站管理。','Your Bark subscriptions remain active. Manage them on the original site.')}}</p>
+      <p>{{t('关闭网页和电脑后也能收到 Bark 通知。已有订阅继续生效。','Bark alerts continue when your computer is off. Existing subscriptions stay active.')}}</p>
     </div>
-    <button @click="emit('subscribe')">{{t('在原站管理提醒','Manage on original site')}}<ArrowUpRight :size="16"/></button>
+    <button @click="emit('subscribe')"><Bell :size="16"/>{{t('管理重置提醒','Manage reset alerts')}}</button>
   </section>
   <div v-if="message && !modal" role="status" class="toast">{{message}}</div>
 

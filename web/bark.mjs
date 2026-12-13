@@ -4,7 +4,7 @@ import {interpretResetDirective,isCurrentPlanNotice,annotateResetPlan,resetNotic
 
 const iso=value=>new Date(value).toISOString();
 const number=(value,fallback,min,max)=>Number.isFinite(Number(value))&&value!==undefined?Math.max(min,Math.min(max,Math.round(Number(value)))):fallback;
-const SITE='https://echo-radar.pages.dev/';
+const SITE='https://orbit.chqua75.workers.dev/';
 const LEASE=180000;
 export function barkSettings(env={}) {
  return {enabled:env.BARK_ENABLED==='true',resetAlerts:env.BARK_RESET_ALERTS!=='false',forecastAlerts:env.BARK_FORECAST_ALERTS!=='false',threshold:number(env.BARK_THRESHOLD,60,40,90),language:env.BARK_LANGUAGE==='en'?'en':'zh',dailyLimit:number(env.BARK_DAILY_LIMIT,20,1,20)};

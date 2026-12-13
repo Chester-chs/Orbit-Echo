@@ -37,7 +37,7 @@ Tests retain real feed text and parent relationships. The current feed/timeline 
 
    This change does not alter `web/wrangler.jsonc`, subscription schemas or Secrets. It does not require a paid service or a new Queue. Keep the existing minute Cron; the 5/10-minute full-source interval is independent.
 
-3. Publish the frontend build through the existing workflow. The canonical site stays [echo-radar.pages.dev](https://echo-radar.pages.dev/). First installation stays silent for earlier posts. Upgrades retain the monitor start and recover still-eligible unsent announcements without repeating sent messages.
+3. Publish the frontend build through the existing workflow. The public entry is [Orbit Echo](https://orbit.chqua75.workers.dev/#codex). First installation stays silent for earlier posts. Upgrades retain the monitor start and recover still-eligible unsent announcements without repeating sent messages.
 
 ## Verify with live logs
 

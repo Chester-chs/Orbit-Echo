@@ -2,13 +2,13 @@
 
 [English](README.md) | **简体中文**
 
-**[AI 动态](https://nova-echo.chqua75.workers.dev/) · [Codex 重置](https://nova-echo.chqua75.workers.dev/#codex)**
+**[AI 动态](https://orbit.chqua75.workers.dev/) · [Codex 重置](https://orbit.chqua75.workers.dev/#codex)**
 
 星轨把 Nova Echo 的 AI 动态和 Codex 回响的重置记录放在同一个页面。点击顶栏即可切换，切回时保留原来的筛选条件。
 
 - **AI 动态**收录 OpenAI、Claude、DeepSeek、Gemini 的重要发布和 AI 参与的重大科研进展。可按日期查阅、搜索、收藏或直接拖动厂商标签排序。尚待审查的 OpenAI 数学手稿标注「待复核」。
 - **Codex 重置**提供计划倒计时、重置记录、日历、预测历史、时区换算和 Tibo 推文检索。预测来自第三方，个人额度以账号显示为准。
-- **手机提醒**沿用原有服务。AI 订阅在星轨管理，Codex 提醒入口会打开[原站](https://pulse-radar.chesterchs.chatgpt.site/)。切换板块不会自动订阅或改变已有设置。
+- **免登录访问**。用手机或电脑打开同一个网址。两个板块的 Bark 提醒分别管理，已有订阅继续推送。换浏览器或从旧站迁移时，只有修改设置才需要重新绑定自己的设备。
 
 ## 本地运行
 

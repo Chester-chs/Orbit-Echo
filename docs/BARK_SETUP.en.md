@@ -12,10 +12,10 @@ Copy your push address from Bark. It looks like `https://api.day.app/YOUR_DEVICE
 
 ## 2. Connect and save
 
-Open [Codex Echo](https://echo-radar.pages.dev/). Below the Tibo post list, expand **Phone alerts from the cloud**:
+Open [Codex resets on Orbit Echo](https://orbit.chqua75.workers.dev/#codex) and select **Alerts** in the top bar. Existing subscriptions keep working. Reconnect in a new browser only to manage settings.
 
 1. Paste your Bark address.
-2. Choose **Reset announcements** and/or **Source forecasts**.
+2. Choose **Reset news**, **Forecasts**, or both.
 3. Set the forecast threshold (40%–90%) and notification language.
 4. Select **Connect and save** and wait for the connected status.
 
@@ -23,14 +23,14 @@ The threshold applies only to forecasts. A recognized reset plan and matching co
 
 ## 3. Test the Lock Screen
 
-Select **Send a test notification** once, then close the website and lock your phone. Usually it arrives in about a minute. Confirm that it actually appears; “Accepted by Bark” alone is not proof of delivery. Tests have a 10-minute cooldown.
+Select **Send test** once, then close the website and lock your phone. Usually it arrives in about a minute. Confirm that it actually appears; “Accepted by Bark” alone is not proof of delivery. Tests have a 10-minute cooldown.
 
 **After setup, the website and your computer can stay closed.** Your phone must be online and allow notifications. Page notifications are separate and require the page to keep running.
 
 ## Manage or stop
 
-- Change settings here and select **Save alert preferences**.
-- Turn both alert types off and save to pause; select **Unsubscribe and delete address** to stop and remove the address. An in-flight notification may still arrive.
+- Change settings here and select **Save settings**.
+- Turn both alert types off and save to pause. Confirm **Unsubscribe from Codex alerts** to stop and remove the address. An in-flight notification may still arrive.
 - In another browser, paste the same address to restore management. This replaces the previous browser's management access.
 
 ## If nothing arrives

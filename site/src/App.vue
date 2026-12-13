@@ -7,6 +7,7 @@ import {archive} from './archive.mjs'
 import {mathDay} from '../monitor/math-source.mjs'
 const tagLabel=it=>mathDay(it.url)?t('数学手稿 · 待复核','Math · Pending review'):category.value[it.category]
 import Subscription from './Subscription.vue'
+import CodexSubscription from './CodexSubscription.vue'
 import CodexPanel from './codex/CodexPanel.vue'
 import Surface from './glass/Surface.vue'
 import {Moon,Sun,Monitor,Atom} from '@lucide/vue'
@@ -27,10 +28,12 @@ const now=ref(Date.now()),items=ref(archive),heroIndex=ref(0)
 const today=computed(()=>dayKey(now.value,zone.value))
 const month=ref(today.value.slice(0,7))
 const syncing=ref(false),fetched=ref(0),checked=ref(null),degraded=ref(false),offline=ref(false)
+// Existing Bark notifications use the Codex client's record and forecast fragments.
+const resetLink=/^#\/pages\/index\/index\?(?:record=([\w-]{1,100})|forecast=1)$/.exec(location.hash)
+if(resetLink)history.replaceState(null,'',location.pathname+'#codex')
 const codex=ref(location.hash==='#codex')
 const visited=ref(codex.value)
-const resetSite='https://pulse-radar.chesterchs.chatgpt.site/'
-function codexAlerts(){window.open(resetSite,'_blank','noopener,noreferrer')}
+function codexAlerts(){open('codex-bark')}
 function aiHash(){
  if(section.value!=='home')return '#'+section.value
  return group.value?'#'+group.value:type.value==='science'?'#science':''
@@ -99,7 +102,12 @@ const visible=computed(()=>{
   (!q||[...Object.values(it.title),...Object.values(it.summary),...Object.values(it.field||{}),...Object.values(it.detail||{}),brands[it.org],it.date,category.value[it.category]].join(' ').toLowerCase().includes(q)))
 })
 const title=computed(()=>section.value==='saved'?t('我的收藏','Saved releases'):selected.value?shortDate(selected.value,true):section.value==='calendar'?t('全部日期','All dates'):t('最新动态','Latest releases'))
-const dialogTitle=computed(()=>modal.value==='bark'?t('AI 动态 · Bark 提醒','AI updates · Bark alerts'):modal.value==='about'?t('关于星轨','About Orbit Echo'):active.value?.title[lang.value])
+const dialogTitle=computed(()=>{
+ if(modal.value==='bark')return t('AI 动态 · Bark 提醒','AI updates · Bark alerts')
+ if(modal.value==='codex-bark')return t('Codex 重置 · Bark 提醒','Codex resets · Bark alerts')
+ if(modal.value==='about')return t('关于星轨','About Orbit Echo')
+ return active.value?.title[lang.value]
+})
 let auto,escapeTimer,origin,heroTouch
 function say(message){notice.value=message;clearTimeout(escapeTimer);escapeTimer=setTimeout(()=>notice.value='',2100)}
 function bookmark(it){
@@ -193,7 +201,7 @@ onUnmounted(()=>{clearInterval(auto);clearTimeout(escapeTimer);window.removeEven
     <div class="menu" v-if="pop==='zone'"><strong>{{t('时间显示','Display time in')}}</strong><button v-for="(label,id) in zones" :key="id" @click="chooseZone(id)">{{label[lang==='zh'?0:1]}}<Check v-if="zone===id" :size="15"/></button></div>
    </div>
    <div class="language"><button :class="{on:lang==='zh'}" @click="lang='zh'">中</button><i>/</i><button :class="{on:lang==='en'}" @click="lang='en'">EN</button></div>
-   <a v-if="codex" class="primary subscribe codex-alert" :href="resetSite" target="_blank" rel="noopener noreferrer" :title="t('在原站管理 Codex 提醒','Manage Codex alerts on the original site')"><Surface kind="blue"/><Bell :size="16"/>{{t('重置提醒','Alerts')}}<ArrowUpRight :size="14"/></a>
+   <button v-if="codex" class="primary subscribe codex-alert" @click="codexAlerts"><Surface kind="blue"/><Bell :size="16"/>{{t('重置提醒','Alerts')}}</button>
    <button v-else class="primary subscribe" @click="open('bark')"><Surface kind="blue"/><component :is="connected?BellRing:Bell" :size="17"/>{{connected?t('管理提醒','Manage'):t('订阅提醒','Subscribe')}}</button>
   </div>
  </div>
@@ -284,7 +292,7 @@ onUnmounted(()=>{clearInterval(auto);clearTimeout(escapeTimer);window.removeEven
   <button @click="open('bark')">{{connected?t('管理提醒','Manage alerts'):t('设置提醒','Set up alerts')}}<ArrowRight :size="16"/></button>
  </section>
 </main>
-<main id="area-resets" class="shell" aria-labelledby="area-codex" v-show="codex"><CodexPanel v-if="visited" :active="codex" @subscribe="codexAlerts"/></main>
+<main id="area-resets" class="shell" aria-labelledby="area-codex" v-show="codex"><CodexPanel v-if="visited" :active="codex" :linked-record="resetLink?.[1]" @subscribe="codexAlerts"/></main>
 <footer class="shell"><span>Orbit Echo <span>·</span> {{t('独立追踪站','Independent tracker')}}</span><button @click="open('about')">{{t('数据来源与隐私','Sources & privacy')}}<Info :size="14"/></button></footer>
 <dialog v-if="modal" ref="surface" :class="'dialog '+modal" aria-labelledby="dialog-title" @cancel.prevent="dismiss" @click.self="dismiss">
  <div class="dialog-content">
@@ -300,14 +308,15 @@ onUnmounted(()=>{clearInterval(auto);clearTimeout(escapeTimer);window.removeEven
    </div>
   </template>
   <Subscription v-else-if="modal==='bark'" @bound="connected=$event"/>
+  <CodexSubscription v-else-if="modal==='codex-bark'"/>
   <template v-else>
    <p>{{t('星轨追踪 OpenAI、Claude、DeepSeek 和 Gemini 的重要更新。科研栏目收录 AI 直接参与的重大成果。OpenAI 数学仓库的重大新手稿可在独立核验前发布，均明确标注「待复核」。','Orbit Echo follows OpenAI, Claude, DeepSeek and Gemini. We cover major scientific work with a direct AI contribution. Significant new manuscripts from OpenAI Math are marked pending review until independently checked.')}}</p>
-   <p>{{t('Codex 板块展示公开重置记录和第三方预测，不读取你的个人余额。Codex 手机提醒仍由原站独立管理。','The Codex section shows public reset records and third-party forecasts. It cannot read your personal quota. Codex mobile alerts remain on the original site.')}}</p>
-   <div class="sources"><a :href="resetSite" target="_blank" rel="noopener noreferrer">Codex Echo<ArrowUpRight :size="14"/></a><a href="https://github.com/Chester-chs/Orbit-Echo" target="_blank" rel="noopener noreferrer">GitHub<ArrowUpRight :size="14"/></a></div>
+   <p>{{t('Codex 板块展示公开重置记录和第三方预测，不读取个人余额。两个板块都可以单独管理 Bark 提醒。','Codex shows public reset records and third-party forecasts without accessing your quota. Each section has its own Bark settings.')}}</p>
+   <div class="sources"><a href="https://github.com/Chester-chs/Orbit-Echo" target="_blank" rel="noopener noreferrer">GitHub<ArrowUpRight :size="14"/></a></div>
    <div class="sources"><a v-for="[name,url] in [['OpenAI','https://developers.openai.com/api/docs/changelog'],['Claude','https://platform.claude.com/docs/en/release-notes/overview'],['DeepSeek','https://api-docs.deepseek.com/zh-cn/updates/'],['Gemini','https://aistudio.google.com/docs/changelog']]" :key="name" :href="url" target="_blank" rel="noreferrer noopener">{{name}}<ArrowUpRight :size="14"/></a></div>
    <p>{{t('历史动态由人工选录。后续更新由自动监控和 AI 筛选，可能延迟或遗漏，请以官方原文为准。日历保留官方日期；没有发布日期时使用收录日期。时区只影响当前日期与时刻显示。','Past highlights are curated. Automated monitoring and AI selection may miss or delay updates. Check the original source. The calendar uses official dates or, if unavailable, the date first seen. Time zones apply to today and clock times.')}}</p>
    <div class="sources"><a v-for="[name,url] in [['Google DeepMind','https://deepmind.google/blog/'],['MIT','https://news.mit.edu/topic/artificial-intelligence2'],['NASA','https://science.nasa.gov/'],['Microsoft Research','https://www.microsoft.com/en-us/research/blog/']]" :key="name" :href="url" target="_blank" rel="noreferrer noopener">{{name}}<ArrowUpRight :size="14"/></a></div>
-   <p>{{t('收藏、主题和标签顺序只保存在当前浏览器。Bark 订阅使用加密的设备密钥和仅限本站的管理 Cookie。可随时在订阅面板退订，删除设备地址。','Saved releases, theme and tab order stay in this browser. Bark subscriptions use an encrypted device key and a first-party management cookie. Unsubscribe to remove your address.')}}</p>
+   <p>{{t('收藏、主题和标签顺序只保存在当前浏览器。设备密钥加密保存。AI 提醒使用本站 Cookie 管理，Codex 提醒的管理凭证保存在当前浏览器。退订时删除对应的设备地址。','Bookmarks, theme and tab order stay in this browser. Device keys are encrypted. AI alerts use a first-party cookie. Codex stores a management token in this browser. Unsubscribing removes the address for that section.')}}</p>
    <p class="credits">{{t('独立项目，与上述机构无隶属关系。','Independent project. No affiliation with these providers.')}} <a href="/licenses.txt" target="_blank" rel="noopener">{{t('开源致谢','Credits')}}</a></p>
   </template>
  </div>
