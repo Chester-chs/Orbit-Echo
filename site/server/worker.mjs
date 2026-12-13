@@ -20,5 +20,13 @@ export class Ingest extends WorkerEntrypoint {
  async heartbeat(partial){return await hub(this.env).heartbeat(partial===true)}
 }
 export default {
- async fetch(request,env){return respond(request,assets,()=>hub(env))}
+ async fetch(request,env){
+  // Do not pass a browser Request into the service. Only the two fixed public GETs
+  // built in codexData can call this adapter. No admin, subscription or write path.
+  return respond(request,assets,()=>hub(env),(url,options)=>{
+   if(!['https://pulse-radar-api.chqua75.workers.dev/api/feed','https://pulse-radar-api.chqua75.workers.dev/api/forecasts'].includes(url)||options.method!=='GET')
+    throw new Error('Unsupported public data request')
+   return env.CODEX_PUBLIC.fetch(url,{method:'GET',headers:{Accept:'application/json'},redirect:'manual',signal:options.signal})
+  })
+ }
 }

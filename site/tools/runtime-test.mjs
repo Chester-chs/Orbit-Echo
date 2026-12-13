@@ -5,9 +5,22 @@ import {randomBytes} from 'node:crypto'
 
 const host='https://nova.example.test'
 const pushes=[]
+const settings=JSON.parse(readFileSync('wrangler.jsonc','utf8'))
+assert.deepEqual(settings.services,[{binding:'CODEX_PUBLIC',service:'pulse-radar-api'}])
+const publicCalls=[]
 const local=new Miniflare(convertV4MiniflareOptions({workers:[{
- name:'nova-echo',modules:true,script:readFileSync('build/worker.js','utf8'),compatibilityDate:'2026-10-11',
+ name:'nova-echo',modules:true,script:readFileSync('build/worker.js','utf8'),compatibilityDate:settings.compatibility_date,
  durableObjects:{HUB:{className:'ReleaseHub',useSQLite:true}},bindings:{BARK_CIPHER_SECRET:randomBytes(32).toString('hex')},
+ serviceBindings:{CODEX_PUBLIC:async request=>{
+  const url=new URL(request.url)
+  if(url.host==='pulse-radar-api.chqua75.workers.dev'){
+    if(request.method!=='GET'||request.headers.has('Cookie')||request.headers.has('Authorization'))throw Error('Unsafe upstream request')
+    publicCalls.push(url.pathname)
+    if(url.pathname==='/api/feed')return Response.json({status:'live',resets:[],posts:[],signals:[]})
+    if(url.pathname==='/api/forecasts')return Response.json({forecasts:[]})
+  }
+  throw Error('Unexpected service request')
+ }},
  outboundService:async request=>{
   const url=new URL(request.url)
   if(url.origin!=='https://api.day.app')throw Error('Unexpected external call')
@@ -24,6 +37,11 @@ try{
  const call=(path,method='GET',data,cookie)=>local.dispatchFetch(host+path,{method,headers:{origin:host,'content-type':'application/json',...(cookie?{cookie}:{})},...(data?{body:JSON.stringify(data)}:{})})
  const initial=await (await call('/api/feed')).json()
  assert.ok(initial.items?.length>10)
+ assert.equal((await (await call('/api/codex/feed','GET',null,'test=local')).json()).status,'live')
+ assert.deepEqual((await (await call('/api/codex/forecasts')).json()).forecasts,[])
+ assert.equal((await call('/api/codex/bark/subscription')).status,404)
+ assert.equal((await call('/api/codex/feed','POST',{})).status,405)
+ assert.deepEqual(publicCalls,['/api/feed','/api/forecasts'])
  const subscribed=await call('/api/bark/bind','POST',{address:'fakeOnlyTestAddress',prefs:{orgs:['openai'],categories:['model'],lang:'zh'}})
  const binding=await subscribed.json()
  assert.equal(binding.bound,true,JSON.stringify(binding))
