@@ -81,4 +81,14 @@ const issues=computed(()=>states.value.some(s=>!['operational','unknown'].includ
 .oe-state{color:var(--soft);font-size:13px;margin-right:auto}.oe-latest{color:var(--blue);font-size:13px;font-weight:550;min-height:36px;padding:0 8px;border-radius:10px}.oe-latest:hover{background:#598af218}
 .oe-brief small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 @media(max-width:680px){.oe-issue{gap:4px 6px}.oe-pager{flex:1 0 100%;justify-content:space-between}.oe-date{font-size:14px}.oe-step{width:40px;height:40px}.oe-state{font-size:12px;flex:1;min-width:0}.oe-brief{align-items:flex-start}.oe-line.oe-brief b{min-width:58px;padding-top:2px}}
+@media(max-width:680px){
+ .oe-pager{min-width:0}
+ .oe-step{flex:none}
+ .oe-date{min-width:0}
+ .oe-date select{min-width:0;width:100%}
+}
+@media(max-width:350px){
+ .oe-date select{font-size:13px;padding-inline:3px 19px}
+ .oe-date svg{right:2px}
+}
 </style>

@@ -40,7 +40,7 @@ try{
  })
  async function shot(name){
   await page.waitForTimeout(400)
-  const over=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('.cx-grid,.cx-clock,.oe-tools,.rh-head,.rh-options,dialog[open],.share-actions,.detail-actions')].filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+2).map(el=>[el.className,el.scrollWidth,el.clientWidth]))
+  const over=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('.cx-grid,.cx-clock,.oe-tools,.oe-issue,.oe-pager,.rh-head,.rh-options,dialog[open],.share-actions,.detail-actions')].filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+2).map(el=>[el.className,el.scrollWidth,el.clientWidth]))
   await page.screenshot({path:dest+'/'+name+'.png'})
   assert.deepEqual(over,[],name+' horizontal overflow')
  }
@@ -110,6 +110,19 @@ try{
    await page.locator('.language button').nth(width===320?1:0).click()
    await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}))
    await shot('ai-'+width)
+  if(width===320){
+   await page.locator('.oe-tools button').first().click()
+   const select=page.locator('.oe-date select')
+   const latest=await select.inputValue()
+   await page.locator('.oe-step').first().click()
+   assert.notEqual(await select.inputValue(),latest)
+   await shot('brief-320-en')
+   await page.locator('.language button').first().click()
+   await shot('brief-320-zh')
+   await page.locator('.oe-latest').click()
+   assert.equal(await select.inputValue(),latest)
+   await page.locator('.language button').last().click()
+  }
    await click('#area-codex')
    await shot('codex-'+width)
    if(width===320)await openShare('.cx-overview .orbit-share','mobile')
