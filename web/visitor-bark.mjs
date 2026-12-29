@@ -1,7 +1,7 @@
 import {countingDb} from './query-budget.mjs';
 import {validAlertAt,KIND_ORDER} from './codex-alerts.mjs';
-import {parseBarkKey,digest,sendBark,barkSettings,ready,forecastKey} from './bark.mjs';
-import {getForecast} from '../src/lib/domain.mjs';
+import {parseBarkKey,digest,sendBark,barkSettings,ready} from './bark.mjs';
+import {allowed,cardFlags,cardName,codexOptIn,due,isCard,noticeScope,options,parseOptions,preferenceStatement,sameTarget,scheduleExtras} from './benefits.mjs';
 import {annotateResetPlan,isCurrentPlanNotice,resetNoticeKey,getResetPlanState,completionPlanId} from '../src/lib/reset-plan.mjs';
 import {tiboContext} from './tibo-alerts.mjs';
 
@@ -14,8 +14,10 @@ const publicErrors=new Set(['invalid_input','invalid_preferences','invalid_devic
 const configured=env=>env.BARK_VISITORS_ENABLED==='true'&&env.NOTIFY_DB&&/^[a-f0-9]{64}$/.test(env.BARK_CIPHER_SECRET||'');
 export const visitorCapacity=env=>Math.max(1,Math.min(30,Number(env.BARK_VISITOR_CAPACITY)||30));
 function strict(obj,keys){if(!obj||Array.isArray(obj)||typeof obj!=='object'||Object.keys(obj).some(k=>!keys.includes(k)))fail('invalid_input');}
-function preferences(p){
- strict(p,['resetAlerts','forecastAlerts','threshold','language']);
+function preferences(p,previous){
+ strict(p,['resetAlerts','forecastAlerts','threshold','language','codexCards','claudeCards','leadMinutes']);
+ if(['codexCards','claudeCards'].some(k=>p[k]!==undefined&&typeof p[k]!=='boolean')||p.leadMinutes!==undefined&&![0,10,15,30,60].includes(p.leadMinutes))fail('invalid_preferences');
+ p={forecastAlerts:!!previous?.forecast_alerts,threshold:previous?.threshold??60,...p};
  if(typeof p.resetAlerts!=='boolean'||typeof p.forecastAlerts!=='boolean'||!Number.isInteger(p.threshold)||p.threshold<40||p.threshold>90||p.threshold%5||!['zh','en'].includes(p.language))fail('invalid_preferences');
  return p;
 }
@@ -48,12 +50,13 @@ async function readInput(request){
 }
 async function authenticate(request,db){
  const token=request.headers.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];if(!token)fail('session_expired',401);
- const row=await db.prepare('SELECT * FROM bark_subscriptions WHERE token_hash=?').bind(await digest(token)).first();if(!row)fail('session_expired',401);return row;
+ const row=await db.prepare('SELECT s.*,'+cardFlags+' AS cardOptions FROM bark_subscriptions s WHERE s.token_hash=?').bind(await digest(token)).first();if(!row)fail('session_expired',401);return row;
 }
 function publicSettings(row){return {resetAlerts:Boolean(row.reset_alerts),forecastAlerts:Boolean(row.forecast_alerts),threshold:row.threshold,language:row.language};}
 async function status(db,row,env={}){
+ const extra=parseOptions(row.cardOptions);
  const receipts=(await db.prepare("SELECT kind,state,attempts,code,updated FROM bark_events WHERE recipient=? AND state!='baseline' ORDER BY updated DESC LIMIT 5").bind(row.device_hash).all()).results;
- return {bound:true,deviceHint:row.device_hint,settings:publicSettings(row),version:row.revision,updatedAt:iso(row.updated),testAvailableAt:row.last_test_at?iso(row.last_test_at+600000):null,receipts:receipts.map(r=>({kind:r.kind,state:r.state,attempts:r.attempts,code:r.code,updatedAt:iso(r.updated)})),limits:{dailyAttempts:20,testCooldownSeconds:600,sourceCheckSeconds:Number(env.PUBLIC_POLL_SECONDS)||600,dispatchSeconds:60}};
+ return {bound:true,options:{codexCards:!!extra.codexCards,claudeCards:!!extra.claudeCards,leadMinutes:extra.leadMinutes??10},deviceHint:row.device_hint,settings:publicSettings(row),version:row.revision,updatedAt:iso(row.updated),testAvailableAt:row.last_test_at?iso(row.last_test_at+600000):null,receipts:receipts.map(r=>({kind:r.kind,state:r.state,attempts:r.attempts,code:r.code,updatedAt:iso(r.updated)})),limits:{dailyAttempts:20,testCooldownSeconds:600,sourceCheckSeconds:Number(env.PUBLIC_POLL_SECONDS)||600,dispatchSeconds:60}};
 }
 async function validateDevice(key,fetcher){
  let response,data;try{response=await fetcher('https://api.day.app/register/'+key,{redirect:'manual',signal:AbortSignal.timeout(10000)});data=await response.json();}catch{fail('provider_unavailable',503);}
@@ -97,31 +100,44 @@ export async function handleVisitorRequest(request,env,{now=Date.now(),fetcher=f
    if(typeof data.deviceAddress!=='string'||data.deviceAddress.length>512||!validId(data.requestId)||data.consentVersion!=='bark-v1')fail('invalid_input');
    let key;try{key=parseBarkKey(data.deviceAddress);}catch{fail('invalid_device');}
    const p=preferences(data.settings),id=await digest(key),ip=await digest('ip:'+env.BARK_CIPHER_SECRET+':'+(request.headers.get('CF-Connecting-IP')||'unknown'));
-   await takeRate(db,'bind-global:'+iso(now).slice(0,10),500,DAY,now);
+   // The per-address limit comes first, so one visitor cannot use up the shared daily allowance.
    await takeRate(db,'bind-ip:'+ip,6,3600000,now);await takeRate(db,'bind-device:'+id,6,3600000,now);
+   await takeRate(db,'bind-global:'+iso(now).slice(0,10),500,DAY,now);
    await ensureOwnerSubscription(env,now);await validateDevice(key,fetcher);
    const token=await managementToken(env.BARK_CIPHER_SECRET,key,data.requestId),hash=await digest(token),cipher=await sealDevice(key,env.BARK_CIPHER_SECRET);
-   const result=await db.prepare(`INSERT INTO bark_subscriptions(device_hash,device_cipher,device_hint,token_hash,reset_alerts,forecast_alerts,threshold,language,created,updated)
-    SELECT ?,?,?,?,?,?,?,?,?,? WHERE (SELECT count(*) FROM bark_subscriptions)<? OR EXISTS(SELECT 1 FROM bark_subscriptions WHERE device_hash=?)
-    ON CONFLICT(device_hash) DO UPDATE SET device_cipher=excluded.device_cipher,token_hash=excluded.token_hash,reset_alerts=excluded.reset_alerts,forecast_alerts=excluded.forecast_alerts,threshold=excluded.threshold,language=excluded.language,updated=excluded.updated,revision=bark_subscriptions.revision+1`).bind(id,cipher,'•••• '+key.slice(-4),hash,Number(p.resetAlerts),Number(p.forecastAlerts),p.threshold,p.language,now,now,visitorCapacity(env),id).run();
+   const previous=await db.prepare("SELECT s.revision,s.forecast_alerts,s.threshold,"+cardFlags+" AS prefs FROM bark_subscriptions s WHERE s.device_hash=?").bind(id).first();
+   if(previous){
+    if(data.settings.forecastAlerts===undefined)p.forecastAlerts=!!previous.forecast_alerts;
+    if(data.settings.threshold===undefined)p.threshold=previous.threshold;
+   }
+   const upsert=db.prepare(`INSERT INTO bark_subscriptions(device_hash,device_cipher,device_hint,token_hash,reset_alerts,forecast_alerts,threshold,language,created,updated)
+    SELECT ?,?,?,?,?,?,?,?,?,? WHERE ((SELECT count(*) FROM bark_subscriptions)<? OR EXISTS(SELECT 1 FROM bark_subscriptions WHERE device_hash=?)) AND COALESCE((SELECT revision FROM bark_subscriptions WHERE device_hash=?),0)=?
+    ON CONFLICT(device_hash) DO UPDATE SET device_cipher=excluded.device_cipher,token_hash=excluded.token_hash,reset_alerts=excluded.reset_alerts,forecast_alerts=excluded.forecast_alerts,threshold=excluded.threshold,language=excluded.language,updated=excluded.updated,revision=bark_subscriptions.revision+1`).bind(id,cipher,'•••• '+key.slice(-4),hash,Number(p.resetAlerts),Number(p.forecastAlerts),p.threshold,p.language,now,now,visitorCapacity(env),id,id,previous?.revision||0);
+   const extra=options(p,parseOptions(previous?.prefs),now);
+   const [result]=await db.batch([upsert,preferenceStatement(db,id,hash,extra,now,(previous?.revision||0)+1)]);
    if(!result.meta.changes)fail('capacity_reached',503);
    await db.prepare('INSERT OR IGNORE INTO bark_control(id,baseline_at) VALUES(?,?)').bind(id,now).run();
-   const row=await db.prepare('SELECT * FROM bark_subscriptions WHERE device_hash=?').bind(id).first();
+   const row=await db.prepare('SELECT s.*,'+cardFlags+' AS cardOptions FROM bark_subscriptions s WHERE s.device_hash=? AND s.token_hash=?').bind(id,hash).first();
+   if(!row)fail('session_expired',401);
    return json({...await status(db,row,env),token},201);
   }
   const row=await authenticate(request,db);
   if(url.pathname===BASE&&request.method==='GET')return json(await status(db,row,env));
   if(url.pathname===BASE&&request.method==='PATCH'){
-   const data=await readInput(request);strict(data,['settings','version']);const p=preferences(data.settings);
+   const data=await readInput(request);strict(data,['settings','version']);const p=preferences(data.settings,row);
    if(!Number.isInteger(data.version))fail('invalid_input');
-   const result=await db.prepare('UPDATE bark_subscriptions SET reset_alerts=?,forecast_alerts=?,threshold=?,language=?,revision=revision+1,updated=? WHERE device_hash=? AND token_hash=? AND revision=?').bind(Number(p.resetAlerts),Number(p.forecastAlerts),p.threshold,p.language,now,row.device_hash,row.token_hash,data.version).run();
+   if(data.version!==row.revision)fail('preferences_changed',409);
+   const extra=options(p,parseOptions(row.cardOptions),now);
+   const update=db.prepare('UPDATE bark_subscriptions SET reset_alerts=?,forecast_alerts=?,threshold=?,language=?,revision=revision+1,updated=? WHERE device_hash=? AND token_hash=? AND revision=?').bind(Number(p.resetAlerts),Number(p.forecastAlerts),p.threshold,p.language,now,row.device_hash,row.token_hash,data.version);
+   const [result]=await db.batch([update,preferenceStatement(db,row.device_hash,row.token_hash,extra,now,data.version+1)]);
    if(!result.meta.changes)fail('preferences_changed',409);
-   return json(await status(db,{...row,reset_alerts:Number(p.resetAlerts),forecast_alerts:Number(p.forecastAlerts),threshold:p.threshold,language:p.language,revision:row.revision+1,updated:now},env));
+   return json(await status(db,{...row,cardOptions:JSON.stringify(extra),reset_alerts:Number(p.resetAlerts),forecast_alerts:Number(p.forecastAlerts),threshold:p.threshold,language:p.language,revision:row.revision+1,updated:now},env));
   }
   if(url.pathname===BASE&&request.method==='DELETE'){
    const deletion=await db.batch([
     db.prepare('DELETE FROM bark_subscriptions WHERE device_hash=? AND token_hash=?').bind(row.device_hash,row.token_hash),
     db.prepare('DELETE FROM bark_events WHERE recipient=? AND NOT EXISTS(SELECT 1 FROM bark_subscriptions WHERE device_hash=?)').bind(row.device_hash,row.device_hash),
+    db.prepare('DELETE FROM bark_meta WHERE name=? AND NOT EXISTS(SELECT 1 FROM bark_subscriptions WHERE device_hash=?)').bind(cardName+row.device_hash,row.device_hash),
     db.prepare('DELETE FROM bark_control WHERE id=? AND NOT EXISTS(SELECT 1 FROM bark_subscriptions WHERE device_hash=?)').bind(row.device_hash,row.device_hash)
    ]);if(!deletion[0].meta.changes)fail('session_expired',401);return json({bound:false,deleted:true});
   }
@@ -136,19 +152,27 @@ function compact(event){
  const out={};for(const k of ['resetPlanId','id','url','category','completionNotice','textSource','textStatus','scheduledAt','approximate','before','parent','isReply','replyingTo','inReplyToId','providerKind','explicitResetClaim','resetType','resetTypes','original','translation','postedAt','resetAt','probability','kind','basis','basisZh','windowText','publishedAt','checkedAt','sourceFreshUntil','validUntil','sourceUrl'])if(event[k]!==undefined)out[k]=event[k];
  for(const k of ['original','translation','basis','basisZh','windowText'])if(out[k])out[k]=Array.from(out[k]).slice(0,1000).join('');return out;
 }
+function separatePlans(state){
+ const globalRecords=[],cardRecords=[];
+ for(const record of state.records)(isCard(record)?cardRecords:globalRecords).push(record);
+ const cardIds=new Set(cardRecords.map(r=>r.id));
+ const resetConfirmation=cardIds.has(state.resetConfirmation?.id)?null:state.resetConfirmation;
+ return {...state,globalRecords,cardRecords,cardIds,resetConfirmation};
+}
 export async function runVisitorBark(env,state,{now=Date.now,send=sendBark}={}){
  if(!configured(env)||env.BARK_ENABLED!=='true')return {state:'disabled'};
  env={...env,NOTIFY_DB:countingDb(env.NOTIFY_DB)};
  const clock=typeof now==='function'?now:()=>now,n=clock(),db=env.NOTIFY_DB,token=crypto.randomUUID();
- state=await tiboContext(db,state||{},n);
+ state=separatePlans(await tiboContext(db,state||{},n));
  await ensureOwnerSubscription(env,n);
  await db.prepare('INSERT OR IGNORE INTO bark_control(id) VALUES(?)').bind(LOCK).run();
  const lease=await db.prepare('UPDATE bark_control SET lease_token=?,lease_until=? WHERE id=? AND lease_until<=?').bind(token,n+LEASE,LOCK,n).run();if(!lease.meta.changes)return {state:'busy'};
  let attempted=0,candidates=0;const served=[];
  const fence='EXISTS(SELECT 1 FROM bark_control WHERE id=? AND lease_token=? AND lease_until>?)';
  try{
+  const plan=getResetPlanState(state.globalRecords,n,state.resetConfirmation);
   // Maintenance gets its own minute so collection, cleanup and dispatch never share a Free-plan budget.
-  if(new Date(n).getUTCMinutes()===37&&!await db.prepare("SELECT 1 AS urgent FROM bark_events WHERE kind='alert' AND state IN('pending','retry') AND available<=? LIMIT 1").bind(n).first()){
+  if(new Date(n).getUTCMinutes()===37&&!(plan?.phase==='scheduled'&&plan.remainingMs<=3600000)&&!await db.prepare("SELECT 1 AS urgent FROM bark_events WHERE kind='alert' AND state IN('pending','retry') AND available<=? LIMIT 1").bind(n).first()){
    await db.prepare('DELETE FROM bark_rates WHERE expires<?').bind(n).run();
    await db.prepare("DELETE FROM bark_meta WHERE name GLOB 'tibo-posts:seen:*' AND CAST(value AS INTEGER)<?").bind(n-30*DAY).run();
    await db.prepare("DELETE FROM bark_events WHERE updated<? AND state NOT IN('pending','retry','sending')").bind(n-30*DAY).run();
@@ -156,27 +180,26 @@ export async function runVisitorBark(env,state,{now=Date.now,send=sendBark}={}){
    return {state:'maintenance',attempted:0,...(env.BARK_QUEUE?await enqueuePendingBark(env,n):{})};
   }
   if(!env.BARK_QUEUE)await db.prepare(`UPDATE bark_events SET state='unknown',code='interrupted',updated=? WHERE state='sending' AND recipient IN(SELECT device_hash FROM bark_subscriptions) AND ${fence}`).bind(n,LOCK,token,n).run();
-  const fresh=ready(state,n),forecast=getForecast(state?.forecast,n),currentKey=forecast?await forecastKey(forecast):null;
+  const fresh=ready(state,n);
   const plannedRecords=(state.records||[]).filter(r=>r.category==='schedule');
   if(fresh){
-   const resets=await Promise.all((state?.records||[]).map(annotateResetPlan).filter(r=>['reset','schedule'].includes(r.category)&&['automatic','banked'].includes(r.resetType)&&/^\d+$/.test(r.id)&&/^https:\/\/(?:x\.com|twitter\.com)\/(?:thsottiaux|i)\/status\/\d+$/.test(r.url)&&Date.parse(r.postedAt)<=n&&n-Date.parse(r.postedAt)<21600000).slice(0,1000).map(async r=>({posted:Date.parse(r.postedAt),event:{...compact(r),...(r.category==='schedule'?{sourceTextDigest:await digest(r.original)}:{}),resetPlanId:completionPlanId(r,plannedRecords,n),noticeKey:resetNoticeKey(r)}})));
+   const resets=await Promise.all((state?.records||[]).map(annotateResetPlan).filter(r=>['reset','schedule'].includes(r.category)&&['automatic','banked'].includes(r.resetType)&&/^\d+$/.test(r.id)&&/^https:\/\/(?:x\.com|twitter\.com)\/(?:thsottiaux|i)\/status\/\d+$/.test(r.url)&&Date.parse(r.postedAt)<=n&&n-Date.parse(r.postedAt)<21600000).slice(0,1000).map(async r=>({posted:Date.parse(r.postedAt),event:{...compact(r),noticeScope:noticeScope(r),...(r.category==='schedule'?{sourceTextDigest:await digest(r.original)}:{}),resetPlanId:completionPlanId(r,plannedRecords,n),noticeKey:resetNoticeKey(r)}})));
    for(let i=0;i<resets.length;i+=100)await db.prepare(`INSERT OR IGNORE INTO bark_events(recipient,event_key,kind,payload,state,available,created,updated)
-    SELECT s.device_hash,json_extract(r.value,'$.event.noticeKey'),'reset',json_extract(r.value,'$.event'),'pending',?,?,? FROM json_each(?) r JOIN bark_subscriptions s JOIN bark_control c ON c.id=s.device_hash WHERE s.reset_alerts=1 AND json_extract(r.value,'$.posted')>=c.baseline_at AND json_extract(r.value,'$.posted')>CAST(COALESCE((SELECT value FROM bark_meta WHERE name='codex-reset:baseline'),(SELECT value FROM bark_meta WHERE name='tibo-posts:baseline:v1'),'0') AS INTEGER)`).bind(n,n,n,JSON.stringify(resets.slice(i,i+100))).run();
-   if(forecast)await db.prepare(`INSERT INTO bark_events(recipient,event_key,kind,payload,state,available,created,updated)
-    SELECT s.device_hash,?,'forecast',?,'pending',?,?,? FROM bark_subscriptions s JOIN bark_control c ON c.id=s.device_hash WHERE s.forecast_alerts=1 AND s.threshold<=? AND c.baseline_at<=?
-    ON CONFLICT(recipient,event_key) DO UPDATE SET state='pending',available=excluded.available,updated=excluded.updated,payload=excluded.payload WHERE bark_events.state='cancelled' AND bark_events.attempts<3 AND bark_events.code IN('disabled_or_expired','expired_before_dispatch')`).bind(currentKey,JSON.stringify(compact(forecast)),n,n,n,forecast.probability,Date.parse(forecast.publishedAt)).run();
+    SELECT s.device_hash,json_extract(r.value,'$.event.noticeKey'),'reset',json_extract(r.value,'$.event'),'pending',?,?,? FROM json_each(?) r JOIN bark_subscriptions s JOIN bark_control c ON c.id=s.device_hash WHERE ${codexOptIn('r')} AND json_extract(r.value,'$.posted')>=c.baseline_at AND json_extract(r.value,'$.posted')>CAST(COALESCE((SELECT value FROM bark_meta WHERE name='codex-reset:baseline'),(SELECT value FROM bark_meta WHERE name='tibo-posts:baseline:v1'),'0') AS INTEGER)`).bind(n,n,n,JSON.stringify(resets.slice(i,i+100))).run();
+
   }
-  await db.prepare(`UPDATE bark_events AS e SET state='cancelled',code=CASE WHEN e.kind='alert' THEN 'covered_by_earlier_alert' ELSE 'covered_by_codex_reset' END,updated=? WHERE state IN('pending','retry') AND ((${coveredSQL}) OR (${completionCoveredSQL}) OR (${planCoveredSQL}))`).bind(n,...coverageTimes(n),n-21600000).run();
+  await db.prepare(`UPDATE bark_events AS e SET state='cancelled',code=CASE WHEN e.kind='forecast' THEN 'retired' WHEN e.kind='alert' THEN 'covered_by_earlier_alert' ELSE 'covered_by_codex_reset' END,updated=? WHERE state IN('pending','retry') AND (e.kind='forecast' OR (${coveredSQL}) OR (${completionCoveredSQL}) OR (${planCoveredSQL}))`).bind(n,...coverageTimes(n),n-21600000).run();
   if((state.records||[]).some(r=>r.category==='schedule')){
-   const plan=getResetPlanState(state.records,n,state.resetConfirmation),current=plan?.phase==='scheduled'?plan:null;
-   await db.prepare(`UPDATE bark_events SET state='cancelled',code='superseded_or_cancelled',updated=? WHERE state IN('pending','retry') AND (json_extract(payload,'$.category')='schedule' OR json_extract(payload,'$.tweetClass')='plan') AND (json_extract(payload,'$.id')!=? OR json_extract(payload,'$.scheduledAt')!=?)`).bind(n,current?.record.id||'',current?.scheduledAt||'').run();
+   const active=[plan,getResetPlanState(state.cardRecords,n)].filter(p=>p?.phase==='scheduled').map(p=>[p.record.id,p.scheduledAt]);
+   await db.prepare(`UPDATE bark_events SET state='cancelled',code='superseded_or_cancelled',updated=? WHERE state IN('pending','retry') AND (json_extract(payload,'$.category')='schedule' OR json_extract(payload,'$.tweetClass')='plan') AND NOT EXISTS(SELECT 1 FROM json_each(?) p WHERE json_extract(payload,'$.id')=json_extract(p.value,'$[0]') AND json_extract(payload,'$.scheduledAt')=json_extract(p.value,'$[1]'))`).bind(n,JSON.stringify(active)).run();
   }
+  if(fresh||state.claudeCards?.length)await scheduleExtras(db,state,fresh?plan:null,n);
   if(env.BARK_QUEUE)return {state:fresh?'checked':'source_stale',...await enqueuePendingBark(env,n)};
   const day=iso(n).slice(0,10);
-  const rows=(await db.prepare(`WITH ranked AS(SELECT e.*,s.device_cipher,s.token_hash,s.revision,s.reset_alerts,s.forecast_alerts,s.threshold,s.language,s.last_served,ROW_NUMBER() OVER(PARTITION BY e.recipient ORDER BY CASE e.kind WHEN 'test' THEN 0 WHEN 'alert' THEN 1 WHEN 'reset' THEN 2 ELSE 3 END,e.created) AS rank
+  const rows=(await db.prepare(`WITH ranked AS(SELECT e.*,s.device_cipher,s.token_hash,s.revision,${cardFlags} AS cardOptions,s.reset_alerts,s.forecast_alerts,s.threshold,s.language,s.last_served,ROW_NUMBER() OVER(PARTITION BY e.recipient ORDER BY CASE e.kind WHEN 'test' THEN 0 WHEN 'alert' THEN 1 WHEN 'reminder' THEN 1 WHEN 'reset' THEN 2 ELSE 3 END,e.created) AS rank
    FROM bark_events e JOIN bark_subscriptions s ON s.device_hash=e.recipient WHERE e.state IN('pending','retry') AND e.available<=? AND COALESCE((SELECT attempts FROM bark_daily WHERE recipient=e.recipient AND day=?),0)<20)
    SELECT * FROM ranked WHERE rank=1 ORDER BY CASE kind WHEN 'test' THEN 0 WHEN 'alert' THEN 1 WHEN 'reset' THEN 2 ELSE 3 END,last_served,created,recipient LIMIT 20`).bind(n,day).all()).results;
-  const eligible=(r,time)=>r.kind==='test'?time-r.created<900000:r.kind==='alert'?r.reset_alerts&&alertEligible(r.event,state,time):ready(state,time)&&(r.kind==='reset'?r.reset_alerts&&time-Date.parse(r.event.postedAt)<21600000&&isCurrentPlanNotice(r.event,state.records||[],time,state.resetConfirmation):r.forecast_alerts&&r.event_key===currentKey&&forecast&&forecast.probability>=r.threshold&&getForecast(forecast,time));
+  const eligible=(r,time)=>queueEligible(r,state,time,plan);
   for(const r of rows)r.event=JSON.parse(r.payload);
   const invalid=rows.filter(r=>!eligible(r,clock())).map(r=>({id:r.recipient,key:r.event_key,attempts:r.attempts}));
   if(invalid.length)await db.prepare(`UPDATE bark_events SET state='cancelled',code='disabled_or_expired',updated=? WHERE state IN('pending','retry') AND EXISTS(SELECT 1 FROM json_each(?) j WHERE json_extract(j.value,'$.id')=recipient AND json_extract(j.value,'$.key')=event_key AND json_extract(j.value,'$.attempts')=attempts) AND ${fence}`).bind(clock(),JSON.stringify(invalid),LOCK,token,clock()).run();
@@ -199,7 +222,7 @@ export async function runVisitorBark(env,state,{now=Date.now,send=sendBark}={}){
       continue;
      }
      if(!eligible(row,clock())||clock()>=renewedAt+LEASE)outcome={state:'cancelled',code:'expired_before_dispatch'};
-     else outcome=await send({kind:row.kind,event:row.kind==='forecast'?forecast:row.event,key:row.event_key,collapseId:(await digest(row.event_key)).slice(0,32)},{BARK_DEVICE_KEY:key,BARK_LANGUAGE:row.language});
+     else outcome=await send({kind:row.kind,event:row.event,key:row.event_key,collapseId:(await digest(row.event_key)).slice(0,32)},{BARK_DEVICE_KEY:key,BARK_LANGUAGE:row.language});
     }
     catch{outcome={state:'unknown',code:'transport_uncertain'};}if(outcome.code!=='expired_before_dispatch')attempted++;
    }
@@ -232,40 +255,54 @@ export async function enqueuePendingBark(env,now=Date.now(),db=env.NOTIFY_DB){
  }catch{console.warn(JSON.stringify({event:'bark_queue_enqueue_failed'}));return {queued:0};}
 }
 const coverageTimes=n=>[n-900000,n-43200000,n-21600000,n-21600000];
+// Only global resets use the time-window fallback. A distinct grant in the
+// same window still needs its own notice. Existing payloads predate noticeScope.
+const cardNotice=alias=>`(COALESCE(json_extract(${alias}.payload,'$.noticeScope'),json_extract(${alias}.payload,'$.scope'),json_extract(${alias}.payload,'$.resetType'),'') IN ('banked','mixed') OR COALESCE(json_extract(${alias}.payload,'$.resetTypes') LIKE '%"banked"%',0))`;
+const sameSubject=alias=>`(json_extract(a.payload,'$.id')=json_extract(${alias}.payload,'$.id') OR (NOT ${cardNotice('a')} AND NOT ${cardNotice(alias)}) OR (json_extract(a.payload,'$.resetPlanId')=json_extract(${alias}.payload,'$.resetPlanId') AND ${cardNotice('a')}=${cardNotice(alias)}))`;
 const completionEvent="((e.kind='alert' AND json_extract(e.payload,'$.state')='confirmed') OR (e.kind='reset' AND json_extract(e.payload,'$.completionNotice')=1))";
-const completionCoveredSQL=`${completionEvent} AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=e.recipient AND a.event_key!=e.event_key AND a.state='sent' AND (COALESCE(json_extract(a.payload,'$.resetPlanId'),json_extract(a.payload,'$.id'))=COALESCE(json_extract(e.payload,'$.resetPlanId'),json_extract(e.payload,'$.id')) OR (a.updated>? AND (json_extract(a.payload,'$.resetPlanId') IS NULL OR json_extract(e.payload,'$.resetPlanId') IS NULL))) AND ((a.kind='alert' AND json_extract(a.payload,'$.state')='confirmed') OR (a.kind='reset' AND json_extract(a.payload,'$.category')!='schedule' AND (json_extract(a.payload,'$.completionNotice')=1 OR json_extract(a.payload,'$.id')=json_extract(e.payload,'$.id')))))`;
+const completionCoveredSQL=`${completionEvent} AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=e.recipient AND a.event_key!=e.event_key AND a.state='sent' AND (COALESCE(json_extract(a.payload,'$.resetPlanId'),json_extract(a.payload,'$.id'))=COALESCE(json_extract(e.payload,'$.resetPlanId'),json_extract(e.payload,'$.id')) OR (a.updated>? AND (json_extract(a.payload,'$.resetPlanId') IS NULL OR json_extract(e.payload,'$.resetPlanId') IS NULL))) AND ((a.kind='alert' AND json_extract(a.payload,'$.state')='confirmed') OR (a.kind='reset' AND json_extract(a.payload,'$.category')!='schedule' AND (json_extract(a.payload,'$.completionNotice')=1 OR json_extract(a.payload,'$.id')=json_extract(e.payload,'$.id')))) AND ${sameSubject('e')})`;
 // Parser corrections must not re-alert an unchanged source post under a new UTC key.
 // New events compare full-text digests; legacy truncated payloads conservatively match their shared prefix.
-const planCoveredSQL=`(json_extract(e.payload,'$.category')='schedule' OR json_extract(e.payload,'$.tweetClass')='plan') AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=e.recipient AND a.event_key!=e.event_key AND a.state IN('sent','sending','unknown') AND (json_extract(a.payload,'$.category')='schedule' OR json_extract(a.payload,'$.tweetClass')='plan') AND json_extract(a.payload,'$.id')=json_extract(e.payload,'$.id') AND LENGTH(json_extract(a.payload,'$.original'))>0 AND CASE WHEN json_extract(a.payload,'$.sourceTextDigest') IS NOT NULL AND json_extract(e.payload,'$.sourceTextDigest') IS NOT NULL THEN json_extract(a.payload,'$.sourceTextDigest')=json_extract(e.payload,'$.sourceTextDigest') ELSE substr(json_extract(a.payload,'$.original'),1,MIN(length(json_extract(a.payload,'$.original')),length(json_extract(e.payload,'$.original'))))=substr(json_extract(e.payload,'$.original'),1,MIN(length(json_extract(a.payload,'$.original')),length(json_extract(e.payload,'$.original')))) END)`;
-const coveredSQL=`e.kind='reset' AND json_extract(e.payload,'$.category')!='schedule' AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=e.recipient AND a.kind='alert' AND (json_extract(a.payload,'$.resetPlanId') IS NULL OR json_extract(e.payload,'$.resetPlanId') IS NULL OR json_extract(a.payload,'$.resetPlanId')=json_extract(e.payload,'$.resetPlanId')) AND a.state='sent' AND json_extract(a.payload,'$.state')='confirmed' AND ((CAST(COALESCE((SELECT value FROM bark_meta WHERE name='codex-reset:last-ok'),'0') AS INTEGER)>? AND a.updated>? AND (json_extract(a.payload,'$.id')=json_extract(e.payload,'$.id') OR (a.updated>? AND ABS(julianday(json_extract(a.payload,'$.sourceAt'))-julianday(json_extract(e.payload,'$.postedAt')))*86400000<21600000) OR (json_extract(e.payload,'$.resetAt') IS NOT NULL AND (json_extract(a.payload,'$.observedAt')=json_extract(e.payload,'$.resetAt') OR json_extract(a.payload,'$.confirmedAt')=json_extract(e.payload,'$.resetAt'))))) OR (json_extract(a.payload,'$.tweetClass')='completed' AND a.updated>? AND ABS(julianday(json_extract(a.payload,'$.sourceAt'))-julianday(json_extract(e.payload,'$.postedAt')))*86400000<21600000)))`;
+const editedPlanSQL=`(json_extract(e.payload,'$.category')='schedule' OR json_extract(e.payload,'$.tweetClass')='plan') AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=e.recipient AND a.event_key!=e.event_key AND a.state IN('sent','sending','unknown') AND (json_extract(a.payload,'$.category')='schedule' OR json_extract(a.payload,'$.tweetClass')='plan') AND json_extract(a.payload,'$.id')=json_extract(e.payload,'$.id') AND LENGTH(json_extract(a.payload,'$.original'))>0 AND CASE WHEN json_extract(a.payload,'$.sourceTextDigest') IS NOT NULL AND json_extract(e.payload,'$.sourceTextDigest') IS NOT NULL THEN json_extract(a.payload,'$.sourceTextDigest')=json_extract(e.payload,'$.sourceTextDigest') ELSE substr(json_extract(a.payload,'$.original'),1,MIN(length(json_extract(a.payload,'$.original')),length(json_extract(e.payload,'$.original'))))=substr(json_extract(e.payload,'$.original'),1,MIN(length(json_extract(a.payload,'$.original')),length(json_extract(e.payload,'$.original')))) END)`;
+// A later post that only counts down to an already delivered target adds nothing. A moved
+// target, or one that also brings a reset card, is new information and still goes out.
+const repeatedPlanSQL=`(json_extract(e.payload,'$.category')='schedule' OR json_extract(e.payload,'$.tweetClass')='plan') AND NOT ${cardNotice('e')} AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=e.recipient AND a.event_key!=e.event_key AND a.state IN('sent','sending','unknown') AND (a.kind='reminder' OR json_extract(a.payload,'$.category')='schedule' OR json_extract(a.payload,'$.tweetClass')='plan') AND json_extract(a.payload,'$.id')!=json_extract(e.payload,'$.id') AND COALESCE(json_extract(a.payload,'$.noticeScope'),json_extract(a.payload,'$.scope'),json_extract(a.payload,'$.resetType'),'')!='banked' AND ${sameTarget("json_extract(a.payload,'$.scheduledAt')","json_extract(e.payload,'$.scheduledAt')")})`;
+const planCoveredSQL=`(${editedPlanSQL}) OR (${repeatedPlanSQL})`;
+const coveredSQL=`e.kind='reset' AND json_extract(e.payload,'$.category')!='schedule' AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=e.recipient AND a.kind='alert' AND (json_extract(a.payload,'$.resetPlanId') IS NULL OR json_extract(e.payload,'$.resetPlanId') IS NULL OR json_extract(a.payload,'$.resetPlanId')=json_extract(e.payload,'$.resetPlanId')) AND a.state='sent' AND json_extract(a.payload,'$.state')='confirmed' AND ((CAST(COALESCE((SELECT value FROM bark_meta WHERE name='codex-reset:last-ok'),'0') AS INTEGER)>? AND a.updated>? AND (json_extract(a.payload,'$.id')=json_extract(e.payload,'$.id') OR (a.updated>? AND ABS(julianday(json_extract(a.payload,'$.sourceAt'))-julianday(json_extract(e.payload,'$.postedAt')))*86400000<21600000) OR (json_extract(e.payload,'$.resetAt') IS NOT NULL AND (json_extract(a.payload,'$.observedAt')=json_extract(e.payload,'$.resetAt') OR json_extract(a.payload,'$.confirmedAt')=json_extract(e.payload,'$.resetAt'))))) OR (json_extract(a.payload,'$.tweetClass')='completed' AND a.updated>? AND ABS(julianday(json_extract(a.payload,'$.sourceAt'))-julianday(json_extract(e.payload,'$.postedAt')))*86400000<21600000)) AND ${sameSubject('e')})`;
 const awaitingSQL=coveredSQL.replace("a.state='sent'","a.state IN('pending','retry','sending')");
 // A correlated claim prevents two Queue consumers from simultaneously sending completion alerts.
-const completionClaim=`NOT (((bark_events.kind='alert' AND json_extract(bark_events.payload,'$.state')='confirmed') OR (bark_events.kind='reset' AND COALESCE(json_extract(bark_events.payload,'$.completionNotice'),0)=1)) AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=bark_events.recipient AND a.event_key!=bark_events.event_key AND ((a.kind='alert' AND json_extract(a.payload,'$.state')='confirmed') OR (a.kind='reset' AND json_extract(a.payload,'$.category')!='schedule' AND (json_extract(a.payload,'$.completionNotice')=1 OR json_extract(a.payload,'$.id')=json_extract(bark_events.payload,'$.id')))) AND a.state IN('sending','sent','unknown') AND (COALESCE(json_extract(a.payload,'$.resetPlanId'),json_extract(a.payload,'$.id'))=COALESCE(json_extract(bark_events.payload,'$.resetPlanId'),json_extract(bark_events.payload,'$.id')) OR (a.updated>? AND (json_extract(a.payload,'$.resetPlanId') IS NULL OR json_extract(bark_events.payload,'$.resetPlanId') IS NULL)))))`;
-function alertEligible(event,state,now,baseline=0){return validAlertAt(event,now,baseline)&&(event.tweetClass!=='plan'||isCurrentPlanNotice({...event,category:'schedule'},state.records||[],now,state.resetConfirmation));}
-function queueEligible(row,state,now){
+const completionClaim=`NOT (((bark_events.kind='alert' AND json_extract(bark_events.payload,'$.state')='confirmed') OR (bark_events.kind='reset' AND COALESCE(json_extract(bark_events.payload,'$.completionNotice'),0)=1)) AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=bark_events.recipient AND a.event_key!=bark_events.event_key AND ((a.kind='alert' AND json_extract(a.payload,'$.state')='confirmed') OR (a.kind='reset' AND json_extract(a.payload,'$.category')!='schedule' AND (json_extract(a.payload,'$.completionNotice')=1 OR json_extract(a.payload,'$.id')=json_extract(bark_events.payload,'$.id')))) AND a.state IN('sending','sent','unknown') AND (COALESCE(json_extract(a.payload,'$.resetPlanId'),json_extract(a.payload,'$.id'))=COALESCE(json_extract(bark_events.payload,'$.resetPlanId'),json_extract(bark_events.payload,'$.id')) OR (a.updated>? AND (json_extract(a.payload,'$.resetPlanId') IS NULL OR json_extract(bark_events.payload,'$.resetPlanId') IS NULL))) AND ${sameSubject('bark_events')}))`;
+function currentNotice(event,state,now){
+ return isCard(event)?isCurrentPlanNotice(event,state.cardRecords,now):isCurrentPlanNotice(event,state.globalRecords,now,state.resetConfirmation);
+}
+function alertEligible(event,state,now,baseline=0){return validAlertAt(event,now,baseline)&&(event.tweetClass!=='plan'||currentNotice({...event,category:'schedule'},state,now));}
+function queueEligible(row,state,now,plan){
+ if(row.kind==='reminder')return ready(state,now)&&due(row,plan,now);
+ if(row.kind==='card')return allowed(row,now);
  if(row.kind==='test')return now-row.created<900000;
- if(row.kind==='alert')return row.reset_alerts&&alertEligible(row.event,state,now,row.baseline_at);
+ // A provider may attach a generic global confirmation to a banked-only post.
+ if(row.kind==='alert')return !(row.event.kind==='reset'&&state.cardIds.has(row.event.id))&&allowed(row,now)&&alertEligible(row.event,state,now,row.baseline_at);
  if(!ready(state,now))return false;
- if(row.kind==='reset')return row.reset_alerts&&Date.parse(row.event.postedAt)<=now&&now-Date.parse(row.event.postedAt)<21600000&&isCurrentPlanNotice(row.event,state.records||[],now,state.resetConfirmation);
- return row.kind==='forecast'&&row.forecast_alerts&&row.event_key===row.currentForecastKey&&getForecast(state.forecast,now)?.probability>=row.threshold;
+ if(row.kind==='reset')return allowed(row,now)&&Date.parse(row.event.postedAt)<=now&&now-Date.parse(row.event.postedAt)<21600000&&currentNotice(row.event,state,now);
+ return false;
 }
 export async function consumeBarkBatch(batch,env,{now=Date.now,send=sendBark}={}){
  const db=countingDb(env.NOTIFY_DB),clock=typeof now==='function'?now:()=>now;
  const summary={event:'bark_queue_batch',size:batch.messages.length,sent:0,retried:0,skipped:0,d1Queries:0};
  let state={};try{state=await env.RADAR?.get('public-v1','json')||{};}catch{}
- state=await tiboContext(db,state,clock());
- const forecast=getForecast(state.forecast,clock()),currentForecastKey=forecast?await forecastKey(forecast):null;
+ state=separatePlans(await tiboContext(db,state,clock()));
+ const plan=getResetPlanState(state.globalRecords,clock(),state.resetConfirmation);
  for(const message of batch.messages){
   if(!db.queryBudget.reserve(9)){message.retry({delaySeconds:0});summary.retried++;continue;}
   const n=clock(),body=message.body;
   if(!body||typeof body.recipient!=='string'||!/^[a-f0-9]{64}$/.test(body.recipient)||typeof body.eventKey!=='string'||body.eventKey.length>256){message.ack();summary.skipped++;continue;}
   try{
-   const row=await db.prepare(`SELECT e.*,s.device_cipher,s.token_hash,s.revision,s.reset_alerts,s.forecast_alerts,s.threshold,s.language,c.baseline_at,(${coveredSQL}) AS covered,(${awaitingSQL}) AS awaiting,(${completionCoveredSQL}) AS completion_covered,(${planCoveredSQL}) AS plan_covered FROM bark_events e JOIN bark_subscriptions s ON s.device_hash=e.recipient JOIN bark_control c ON c.id=e.recipient WHERE e.recipient=? AND e.event_key=?`).bind(...coverageTimes(n),...coverageTimes(n),n-21600000,body.recipient,body.eventKey).first();
+   const row=await db.prepare(`SELECT e.*,s.device_cipher,s.token_hash,s.revision,${cardFlags} AS cardOptions,s.reset_alerts,s.forecast_alerts,s.threshold,s.language,c.baseline_at,(${coveredSQL}) AS covered,(${awaitingSQL}) AS awaiting,(${completionCoveredSQL}) AS completion_covered,(${planCoveredSQL}) AS plan_covered FROM bark_events e JOIN bark_subscriptions s ON s.device_hash=e.recipient JOIN bark_control c ON c.id=e.recipient WHERE e.recipient=? AND e.event_key=?`).bind(...coverageTimes(n),...coverageTimes(n),n-21600000,body.recipient,body.eventKey).first();
    if(!row||!['pending','retry','sending'].includes(row.state)){message.ack();summary.skipped++;continue;}
    if(row.state==='sending'&&n-row.updated<=120000){message.retry({delaySeconds:120});summary.retried++;continue;}
-   row.event=JSON.parse(row.payload);row.currentForecastKey=currentForecastKey;
+   row.event=JSON.parse(row.payload);
    const finish=async(state,code,available=n)=>db.prepare('UPDATE bark_events SET state=?,code=?,available=?,updated=? WHERE recipient=? AND event_key=? AND state=? AND attempts=? AND updated=?').bind(state,code,available,clock(),row.recipient,row.event_key,row.state,row.attempts,row.updated).run();
-   if(row.covered||row.completion_covered||row.plan_covered||!queueEligible(row,state,n)||env.BARK_ENABLED!=='true'||!configured(env)){await finish('cancelled',row.completion_covered||row.plan_covered?'covered_by_earlier_alert':row.covered?'covered_by_codex_reset':'disabled_or_expired');message.ack();summary.skipped++;continue;}
+   if(row.covered||row.completion_covered||row.plan_covered||!queueEligible(row,state,n,plan)||env.BARK_ENABLED!=='true'||!configured(env)){await finish('cancelled',row.completion_covered||row.plan_covered?'covered_by_earlier_alert':row.covered?'covered_by_codex_reset':'disabled_or_expired');message.ack();summary.skipped++;continue;}
    if(row.awaiting){message.retry({delaySeconds:60});summary.retried++;continue;}
    if(row.state==='sending'&&env.BARK_RESEND_UNCERTAIN==='false'){await finish('unknown','interrupted');message.ack();summary.skipped++;continue;}
    if(row.attempts>=3){await finish('failed','attempts_exhausted');message.ack();summary.skipped++;continue;}
@@ -282,8 +319,8 @@ export async function consumeBarkBatch(batch,env,{now=Date.now,send=sendBark}={}
    const key=await openDevice(row.device_cipher,env.BARK_CIPHER_SECRET);
    const live=await db.prepare('SELECT 1 AS valid FROM bark_subscriptions WHERE device_hash=? AND token_hash=? AND revision=?').bind(row.recipient,row.token_hash,row.revision).first();
    if(!live){await save('pending','preferences_changed',clock()+60000,row.attempts);message.retry({delaySeconds:60});summary.retried++;continue;}
-   if(!queueEligible(row,state,clock())){await save('cancelled','expired_before_dispatch');message.ack();summary.skipped++;continue;}
-   let outcome;try{outcome=await send({kind:row.kind,event:row.kind==='forecast'?forecast:row.event,key:row.event_key,collapseId:(await digest(row.event_key)).slice(0,32)},{BARK_DEVICE_KEY:key,BARK_LANGUAGE:row.language});}catch{outcome={state:'unknown',code:'transport_uncertain'};}
+   if(!queueEligible(row,state,clock(),plan)){await save('cancelled','expired_before_dispatch');message.ack();summary.skipped++;continue;}
+   let outcome;try{outcome=await send({kind:row.kind,event:row.event,key:row.event_key,collapseId:(await digest(row.event_key)).slice(0,32)},{BARK_DEVICE_KEY:key,BARK_LANGUAGE:row.language});}catch{outcome={state:'unknown',code:'transport_uncertain'};}
    const uncertain=outcome.state==='unknown'&&env.BARK_RESEND_UNCERTAIN!=='false';
    const retry=(outcome.state==='retry'||uncertain)&&attempts<3;
    const result=retry?'retry':outcome.state==='retry'||uncertain?'failed':['sent','failed','unknown'].includes(outcome.state)?outcome.state:'unknown';

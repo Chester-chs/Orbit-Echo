@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {handleRequest} from '../web/worker.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {handleVisitorRequest,runVisitorBark,sealDevice,openDevice,ensureOwnerSubscription} from '../web/visitor-bark.mjs';
+import {handleVisitorRequest,runVisitorBark,consumeBarkBatch,sealDevice,openDevice,ensureOwnerSubscription} from '../web/visitor-bark.mjs';
+import {syncClaude} from '../web/benefits.mjs';
 import {createVisitorBarkClient} from '../src/lib/visitor-bark-client.mjs';
 import {digest} from '../web/bark.mjs';
 
@@ -32,7 +33,7 @@ test('display-only archive posts never send reset or plan pushes, while real ale
  const actual={...reset('2117536046041595909',NOW+2000),original:'The reset is complete.',textStatus:'verified'};
  const current=feed(mergeRecords(ordinary,[actual]),forecast());
  await runVisitorBark(e,current,{now:NOW+3000,send});assert.equal(sent.length,1);assert.equal(sent[0].kind,'reset');
- await runVisitorBark(e,current,{now:NOW+63000,send});assert.equal(sent.length,2);assert.equal(sent[1].kind,'forecast');
+ await runVisitorBark(e,current,{now:NOW+63000,send});assert.equal(sent.length,1,'forecasts are retired');
 });
 
 test('announced plans use reset opt-in, ignore forecast thresholds, and never dispatch after their target',async()=>{
@@ -130,8 +131,8 @@ test('subscription controls apply independently and initial history never broadc
  await runVisitorBark(e,feed([reset('2')],forecast(70)),{now:NOW+2000,send});
  assert.equal(sent.length,1);assert.equal(sent[0].recipient.BARK_DEVICE_KEY,'visitor-device-001');assert.equal(sent[0].job.kind,'reset');
  await runVisitorBark(e,feed([reset('2')],forecast(85,NOW+3000)),{now:NOW+4000,send});
- assert.equal(sent.length,2);assert.equal(sent[1].recipient.BARK_DEVICE_KEY,'visitor-device-002');assert.equal(sent[1].recipient.BARK_LANGUAGE,'en');
- await runVisitorBark(e,feed([reset('2')],forecast(85,NOW+3000)),{now:NOW+5000,send});assert.equal(sent.length,2);
+ assert.equal(sent.length,1,'a legacy forecast-only subscription stays silent');
+ await runVisitorBark(e,feed([reset('2')],forecast(85,NOW+3000)),{now:NOW+5000,send});assert.equal(sent.length,1);
 });
 
 test('test messages queue idempotently, are throttled, and cannot manufacture device receipt',async()=>{
@@ -148,10 +149,10 @@ test('unknown results never repeat, superseded retries cancel, and stale sources
  const e=env();await bind(e);let sends=0;
  const send=async job=>{sends++;return job.kind==='reset'?{state:'unknown',code:'transport_uncertain'}:{state:'retry',code:'provider_429'};};
  await runVisitorBark(e,feed([reset('1')],forecast(70)),{now:NOW+2000,send});
- await runVisitorBark(e,feed([reset('1')],forecast(70)),{now:NOW+3000,send});assert.equal(sends,2);
- await runVisitorBark(e,feed([reset('1')],forecast(20)),{now:NOW+300000,send});assert.equal(sends,2);
- assert.equal(e.NOTIFY_DB.sql.prepare("SELECT state FROM bark_events WHERE kind='forecast'").get().state,'cancelled');
- await runVisitorBark(e,{...feed([reset('2')],forecast(90)),sources:[]},{now:NOW+301000,send});assert.equal(sends,2);
+ await runVisitorBark(e,feed([reset('1')],forecast(70)),{now:NOW+3000,send});assert.equal(sends,1);
+ await runVisitorBark(e,feed([reset('1')],forecast(20)),{now:NOW+300000,send});assert.equal(sends,1);
+ assert.equal(e.NOTIFY_DB.sql.prepare("SELECT state FROM bark_events WHERE kind='forecast'").get(),undefined);
+ await runVisitorBark(e,{...feed([reset('2')],forecast(90)),sources:[]},{now:NOW+301000,send});assert.equal(sends,1);
 });
 
 test('owner import happens once, retains deduplication, and unsubscribe is never undone by a timer',async()=>{
@@ -194,9 +195,9 @@ test('the final subscription fence blocks unsubscribe and preference changes aft
 
 test('expiry during the last database await is rechecked before a provider request',async()=>{
  const e=env();let time=NOW,expire=false;
- e.NOTIFY_DB=database(async q=>{if(expire&&q.startsWith('SELECT 1 AS valid FROM bark_subscriptions'))time=NOW+10000;});
+ e.NOTIFY_DB=database(async q=>{if(expire&&q.startsWith('SELECT 1 AS valid FROM bark_subscriptions'))time=NOW+60001;});
  await bind(e);expire=true;time=NOW+2000;let sends=0;
- await runVisitorBark(e,feed([],{...forecast(),validUntil:iso(NOW+5000)}),{now:()=>time,send:async()=>{sends++;return {state:'sent'};}});
+ await runVisitorBark(e,feed([{...reset('2117536046041595901',NOW+1),original:'Reset in 1 min',textStatus:'verified'}]),{now:()=>time,send:async()=>{sends++;return {state:'sent'};}});
  assert.equal(sends,0);assert.equal(e.NOTIFY_DB.sql.prepare('SELECT code FROM bark_events').get().code,'expired_before_dispatch');
 });
 
@@ -275,3 +276,115 @@ test('first-owner migration, 1000 source records, stale cancellation and three s
  await runVisitorBark(e,feed(Array.from({length:1000},(_,i)=>reset(String(i+100))),forecast()),{now:NOW+2000,send:async()=>{sends++;return {state:'sent',code:'provider_accepted'};}});
  assert.equal(sends,3);const count=e.NOTIFY_DB.queries-before;assert.ok(count<=50,count+' queries');t.diagnostic('Worst-path SQL statements: '+count);
 });
+test('advance reminders combine last-minute notices, fire once for longer plans and stop on completion',async()=>{
+ for(const mode of ['normal','short','observed','off','late','changed']){
+  const e=env(),saved=await bind(e,'device-before-123',prefs({leadMinutes:mode==='off'?0:10}))
+  assert.equal(saved.options.leadMinutes,mode==='off'?0:10)
+  const id='2117536046041595905'
+  const plan={...reset(id,NOW+1),original:mode==='short'?'Reset in 10min':'Reset in 60min',textStatus:'verified'}
+  const sent=[],send=async job=>{sent.push(job.kind);return {state:'sent',code:'provider_accepted'}}
+  const tick=async minute=>{
+   const now=NOW+minute*60000+2000,state=feed([plan],null,now)
+   if(mode==='observed'&&minute>1)state.resetConfirmation={kind:'reset',id,url:plan.url,sourceAt:plan.postedAt,state:'confirmed',confirmationSource:'operator_observed',observedAt:iso(NOW+40*60000)}
+   if(mode==='changed'&&minute>1)state.records.unshift({...reset('2117536046041595906',NOW+40*60000),postedAt:iso(NOW+40*60000),original:'The reset is cancelled.',textStatus:'verified'})
+   await runVisitorBark(e,state,{now,send})
+  }
+  if(mode!=='late')await tick(0)
+  for(const m of [50,51,59,60])await tick(m)
+  assert.deepEqual(sent,mode==='normal'?['reset','reminder']:['reset'],mode)
+ }
+})
+test('separate card opt-ins are initially off, persist after updates and never replay old announcements',async()=>{
+ const e=env(),a=await bind(e),sendLog=[]
+ const send=async(job,user)=>{sendLog.push([job.kind,user.BARK_DEVICE_KEY]);return {state:'sent'}}
+ const card={...reset('2117536046041595905'),resetType:'banked',original:'Banked reset is online'}
+ const tick=now=>runVisitorBark(e,feed([card],null,now),{now,send})
+ await tick(NOW+2000)
+ assert.equal(sendLog.length,0)
+ const row=await handleVisitorRequest(request('','PATCH',{settings:{resetAlerts:false,codexCards:true,claudeCards:false,leadMinutes:15,language:'zh'},version:a.version},a.token),e,{now:NOW+3000})
+ assert.equal(row.status,200)
+ assert.equal((await row.json()).options.codexCards,true)
+ await tick(NOW+4000)
+ assert.equal(sendLog.length,0)
+ await bind(e,'claude-only-001',prefs({resetAlerts:false,claudeCards:true}))
+ e.NOTIFY_DB.sql.prepare('INSERT INTO bark_meta(name,value) VALUES(?,?)').run('benefits:claude:v1',JSON.stringify({items:[{id:'00070001',seenAt:NOW+5000,url:'https://support.claude.com/en/articles/00070001-launch-offer'}]}))
+ card.postedAt=iso(NOW+5000);await tick(NOW+6000);await tick(NOW+67000)
+ assert.deepEqual(sendLog.sort(),[['card','claude-only-001'],['reset','visitor-device-001']])
+})
+
+test('a legacy settings update preserves omitted preferences and stale writes cannot restore card consent',async()=>{
+ const e=env(),a=await bind(e,'visitor-device-001',prefs({threshold:90,codexCards:true,claudeCards:true,leadMinutes:15}))
+ const patch=(version,fields)=>handleVisitorRequest(request('','PATCH',{settings:{resetAlerts:true,language:'en',...fields},version},a.token),e,{now:NOW+5000})
+ const result=await (await patch(a.version,{codexCards:false})).json()
+ assert.deepEqual(result.options,{codexCards:false,claudeCards:true,leadMinutes:15})
+ assert.deepEqual(result.settings,{resetAlerts:true,language:'en',forecastAlerts:true,threshold:90})
+ assert.equal((await patch(a.version,{codexCards:true,claudeCards:false,leadMinutes:0})).status,409)
+ const saved=await (await handleVisitorRequest(request('','GET',null,a.token),e)).json()
+ assert.deepEqual(saved.options,result.options)
+ const rebound=await bind(e,'visitor-device-001',{resetAlerts:true,language:'en'},NOW+8000)
+ assert.deepEqual(rebound.options,result.options)
+ assert.deepEqual(rebound.settings,result.settings)
+})
+
+test('a concurrent opt-out between authentication and the write wins even in the same millisecond',async()=>{
+ const e=env(),a=await bind(e,'visitor-device-001',prefs({codexCards:true,claudeCards:true}))
+ const patch=fields=>handleVisitorRequest(request('','PATCH',{settings:prefs(fields),version:a.version},a.token),e,{now:NOW+1000})
+ const batch=e.NOTIFY_DB.batch.bind(e.NOTIFY_DB)
+ e.NOTIFY_DB.batch=async statements=>{
+  e.NOTIFY_DB.batch=batch
+  assert.equal((await patch({codexCards:false,claudeCards:false})).status,200)
+  return batch(statements)
+ }
+ assert.equal((await patch({codexCards:true,language:'en'})).status,409)
+ const final=await (await handleVisitorRequest(request('','GET',null,a.token),e)).json()
+ assert.equal(final.version,a.version+1)
+ assert.equal(final.settings.language,'zh')
+ assert.deepEqual(final.options,{codexCards:false,claudeCards:false,leadMinutes:10})
+})
+
+test('Claude collection seed, renamed articles and old or late opt-ins never replay a grant',async()=>{
+ const e=env(),sent=[],pages=new Map(),seen=[]
+ const read=async(url,options)=>{
+  assert.equal(options.redirect,'manual')
+  assert.ok(url.startsWith('https://support.claude.com/en/'))
+  const slug=url.split('/').at(-1)
+  const contents=url.includes('/collections/')?[...pages.keys()].map(s=>'<a href="/en/articles/'+s+'">Offer</a>').join(''):pages.get(slug)
+  if(url.includes('/articles/'))seen.push(slug)
+  return new Response(contents,{headers:{'Content-Type':'text/html'}})
+ }
+ const page=(when,body='')=>'<article>Eligible plans get one limit reset. '+body+'</article><script>'+JSON.stringify({datePublished:iso(when),lastUpdatedDate:iso(NOW+2000)})+'</script>'
+ for(const id of ['18000001','18000002','18000003'])pages.set(id+'-initial-offer',page(NOW-2000))
+ await syncClaude(e,NOW-1000,read)
+ assert.deepEqual(seen,[])
+ await bind(e,'visitor-earlier',{resetAlerts:false,language:'en',claudeCards:true})
+ await bind(e,'visitor-later',{resetAlerts:false,language:'en',claudeCards:true},NOW+2000)
+ pages.set('18000004-new-offer',page(NOW+1000))
+ pages.set('18000004-renamed-offer',page(NOW+1000))
+ pages.set('18000005-old-offer',page(NOW-10*86400000))
+ pages.set('18000006-ended-offer',page(NOW+1300,'This offer has ended.'))
+ const send=async(job,user)=>{sent.push([job.event.id,user.BARK_DEVICE_KEY]);return {state:'sent'}}
+ for(const elapsed of [3000,63000]){
+  await syncClaude(e,NOW+elapsed,read)
+  await runVisitorBark(e,feed(),{now:NOW+elapsed,send})
+ }
+ assert.deepEqual(seen,['18000004-new-offer','18000005-old-offer','18000006-ended-offer'])
+ assert.deepEqual(sent,[['18000004','visitor-earlier']])
+})
+
+test('Queue rechecks expiry and opt-in immediately before sending Claude cards',async()=>{
+ for(const mode of ['expired','disabled','re-enabled','active']){
+  const e=env(),a=await bind(e,'claude-device',{resetAlerts:false,language:'en',claudeCards:true})
+  const card={id:'18000004',sourceAt:NOW+1000,seenAt:NOW+2000,expiresAt:NOW+60000}
+  e.NOTIFY_DB.sql.prepare('INSERT INTO bark_meta(name,value) VALUES(?,?)').run('benefits:claude:v1',JSON.stringify({items:[card]}))
+  const messages=[],sent=[]
+  e.BARK_QUEUE={async sendBatch(rows){messages.push(...rows.map(r=>({...r,ack(){},retry(){}})))}}
+  await runVisitorBark(e,feed(),{now:NOW+3000})
+  assert.equal(messages.length,1)
+  const change=(enabled,version,time)=>handleVisitorRequest(request('','PATCH',{settings:{language:'en',resetAlerts:false,claudeCards:enabled},version},a.token),e,{now:time})
+  if(mode==='disabled'||mode==='re-enabled')assert.equal((await change(false,a.version,NOW+4000)).status,200)
+  if(mode==='re-enabled')assert.equal((await change(true,a.version+1,NOW+5000)).status,200)
+  const now=mode==='expired'?card.expiresAt:NOW+10000
+  await consumeBarkBatch({messages},e,{now,send:async job=>{sent.push(job.kind);return {state:'sent'}}})
+  assert.deepEqual(sent,mode==='active'?['card']:[],mode)
+ }
+})

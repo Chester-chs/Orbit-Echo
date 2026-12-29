@@ -61,6 +61,22 @@ function localInstant(date,hour,minute,zone){
  return NaN; // Nonexistent local clock time at a DST transition.
 }
 function moveDate(date,days){const d=new Date(Date.UTC(date.year,date.month-1,date.day+days));return {year:d.getUTCFullYear(),month:d.getUTCMonth()+1,day:d.getUTCDate()};}
+const weekdays=['sun','mon','tue','wed','thu','fri','sat'],monthNames=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+const weekdayText='(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?)(?:day)?';
+// Days from the author's local date to a day named next to the time. Null: named, but not certain.
+function namedDay(sentence,date){
+ const base=Date.UTC(date.year,date.month-1,date.day);
+ const dated=sentence.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?!:)|\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i);
+ if(dated){
+  const month=monthNames.indexOf((dated[1]||dated[4]).toLowerCase()),day=Number(dated[2]||dated[3]);
+  const days=[date.year,date.year+1].map(year=>Date.UTC(year,month,day)).filter(at=>new Date(at).getUTCDate()===day).map(at=>(at-base)/DAY).find(n=>n>=0&&n<=7);
+  return days??null;
+ }
+ if(new RegExp('\\bnext (?:week|'+weekdayText+')\\b','i').test(sentence))return null;
+ const named=sentence.match(new RegExp('\\b(?:on|by|before|this|for|until)\\s+('+weekdayText+')\\b|\\b('+weekdayText+')\\s+(?:(?:at|by|before|around)\\s+)?(?:\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)|EOD)\\b|\\b(?:am|pm|EOD)(?:\\s+(?:PST|PDT|PT|UTC|GMT))?,?\\s+(?:on\\s+)?('+weekdayText+')\\b','i'));
+ if(!named)return undefined;
+ return (weekdays.indexOf((named[1]||named[2]||named[3]).slice(0,3).toLowerCase())-new Date(base).getUTCDay()+7)%7;
+}
 export function classifyTiboPost(post,{parent,providerKind=post?.providerKind,explicitResetClaim=post?.explicitResetClaim}={}){
  if(!post||post.visibilityOnly)return null;
  const reply=tiboReplyContext(post,{parent});if(reply.reason)return null;
@@ -70,10 +86,20 @@ export function classifyTiboPost(post,{parent,providerKind=post?.providerKind,ex
  const related=/\breset(?:s|ting)?\b|\breseting\b|重置/i.test(combined);
  const sentences=text.split(/(?<=[.!?。！？])(?:\s+|$)|[\r\n]+/).map(s=>s.trim().replace(/[.!。]+$/,'')).filter(Boolean);
  const plans=[];let completed=false,commitment=false;
- for(const sentence of sentences){
+ // A post may close one reset and announce another, giving its day and clock
+ // in separate sentences. Anchor "tomorrow" to the author's Pacific date.
+ const nextResetAt=related?sentences.findIndex(s=>!unsure.test(s)&&/^tomorrow (?:there(?: is|['’]s)|we(?: have|['’]ll have)) (?:another|one more) (?:one|reset)\b/i.test(s)):-1,nextResetDay=nextResetAt>=0;
+ for(const [index,sentence] of sentences.entries()){
   if(unsure.test(sentence)||/\b(?:database|password|device|router|phone|computer|server|or|discuss|reports|button|lost)\b/i.test(sentence))continue;
   if(/^(?:done and dusted|it['’]s done|it is done|(?:the )?(?:codex |banked )?resets? (?:is |has been |was )?(?:complete(?:d)?|done|finished)|we have completed (?:the |banked )?reset|resets? (?:all )?propagated|all propagated|reset has been propagated|all reset for everyone|confirmed landed across all accounts|put the reset in the bag|(?:codex )?重置已完成|已完成(?:codex )?重置)$/i.test(sentence)){completed=true;continue;}
-  const intent=related&&(/\breset(?:s|ting)?\b|\breseting\b/i.test(sentence)||reply.selfReply&&/^(?:lands?\b|landing\b|will (?:land|be there))/i.test(sentence))&&!/\bcomplete(?:d)?\b/i.test(sentence);
+  const countdown=sentence.match(/^(?:in\s+)?(\d{1,3})\s*(?:minutes?|mins?|m)\s+(?:(?:to|until|till|before)\s+(?:the\s+)?(?:global\s+|codex\s+)?reset|(?:left|to go)(?:\s+(?:to|until|before)\s+(?:the\s+)?reset)?)$/i);
+  const followUp=reply.selfReply&&/^(?:in\s+|(?:t\s*[-−]\s*)?)\d{1,3}\s*(?:minutes?|mins?|m)$/i.test(sentence);
+  const short=sentence.match(/^(?:(?:global|codex|usage|rate limit)\s+)?reset(?:ting)?\s*(?::|in|t\s*[-−])?\s*(\d{1,3})\s*(?:minutes?|mins?|m)(?:\s+(?:left|to go|from now))?$/i);
+  const minutes=Number(short?.[1]||countdown?.[1]||(followUp&&sentence.match(/\d+/)?.[0]));
+  if(related && minutes>0 && minutes<=180 && (short||followUp||/\breset\b/i.test(sentence)||reply.selfReply)){
+   plans.push({kind:'plan',scheduledAt:new Date(posted+minutes*60000).toISOString(),approximate:true,scope});continue;
+  }
+  const intent=related&&(/\breset(?:s|ting)?\b|\breseting\b/i.test(sentence)||(reply.selfReply||nextResetDay)&&/^(?:lands?\b|landing\b|will (?:land|be there))/i.test(sentence))&&!/\bcomplete(?:d)?\b/i.test(sentence);
   if(!intent)continue;
   let target=null,approximate=false,before=false;
   const absolute=sentence.match(/\b(?:on|at|for)\s+(20\d{2})-(\d{2})-(\d{2})(?:T|\s+(?:at\s+)?)(\d{2}):(\d{2})(?::(\d{2}))?\s*(UTC|GMT|Z)$/i);
@@ -86,8 +112,12 @@ export function classifyTiboPost(post,{parent,providerKind=post?.providerKind,ex
    target=posted+Number(relative[1])*(/^h/i.test(relative[2])?HOUR:60000)+Number(relative[3]||0)*60000;approximate=true;
   }else{
    const zone=/\b(?:UTC|GMT)\b/i.test(sentence)?'UTC':/\bPST\b/i.test(sentence)?'Etc/GMT+8':/\bPDT\b/i.test(sentence)?'Etc/GMT+7':'America/Los_Angeles';
+   // Only clauses after "tomorrow there is another one" inherit its day.
+   const inherited=index>nextResetAt&&nextResetDay&&!/\b(?:today|tonight)\b/i.test(sentence);
    if(/\bby (?:EOD|end of (?:the )?day)\b/i.test(sentence)){
-    const date=localParts(posted,zone);target=localInstant(date,23,59,zone);if(target<=posted)target=localInstant(moveDate(date,1),23,59,zone);approximate=true;
+    const today=localParts(posted,zone),named=namedDay(sentence,today);
+    if(named===null)continue;
+    const date=moveDate(today,named??(inherited||/\btomorrow\b/i.test(sentence)?1:0));target=localInstant(date,23,59,zone);if(target<=posted)target=localInstant(moveDate(date,1),23,59,zone);approximate=true;
    }else{
     // Keep day and deadline together: matching only "before 10am" loses "tomorrow".
     const clock=sentence.match(/\b(?:(today|tomorrow)\s+(?:(at|by|before)\s+)?|(at|by|before)\s+)(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b(?:\s+(PST|PDT|PT|UTC|GMT))?/i);
@@ -96,9 +126,12 @@ export function classifyTiboPost(post,{parent,providerKind=post?.providerKind,ex
      const namedZone=clock[7]?.toUpperCase(),clockZone=namedZone==='PST'?'Etc/GMT+8':namedZone==='PDT'?'Etc/GMT+7':namedZone==='UTC'||namedZone==='GMT'?'UTC':zone;
      const date=localParts(posted,clockZone),hour=Number(clock[4]),minute=Number(clock[5]||0);
      if(hour>=1&&hour<=12&&minute<60){
-      const h=hour%12+(clock[6].toLowerCase()==='pm'?12:0),days=clock[1]?.toLowerCase()==='tomorrow'?1:0;
+      const h=hour%12+(clock[6].toLowerCase()==='pm'?12:0),after=sentence.slice(clock.index+clock[0].length);
+      const named=clock[1]?undefined:namedDay(sentence,date);
+      if(named===null)continue;
+      const days=named??(clock[1]?.toLowerCase()==='tomorrow'||!clock[1]&&(inherited||/^,?\s*tomorrow\b/i.test(after))?1:0);
       target=localInstant(moveDate(date,days),h,minute,clockZone);
-      if(target<=posted&&!clock[1])target=localInstant(moveDate(date,1),h,minute,clockZone);
+      if(target<=posted&&!clock[1])target=localInstant(moveDate(date,named===undefined?1:named+7),h,minute,clockZone);
       before=(clock[2]||clock[3])?.toLowerCase()==='before';approximate=before||(clock[2]||clock[3])?.toLowerCase()==='by';
      }
     }
@@ -107,7 +140,8 @@ export function classifyTiboPost(post,{parent,providerKind=post?.providerKind,ex
   if(Number.isFinite(target)&&target>posted&&target-posted<=7*DAY){plans.push({kind:'plan',scheduledAt:new Date(target).toISOString(),approximate,scope,...(before?{before:true}:{})});continue;}
   if(sentences.length===1&&/^(?:day \d+\s*\/\s*)?reset$/i.test(sentence)||/\bglobal reset (?:landing|by)\b|\bwe['’]ll reset (?:usage )?limits\b|\bwe (?:will reset|are reset(?:t)?ing)\b|\breset will (?:land|be there)\b/i.test(sentence)||((providerKind==='signal'||explicitResetClaim===true)&&/\breset(?:s|ting)?\b/i.test(sentence)&&!/\b(?:complete|propagated|cancelled|canceled|delayed|postponed)\b/i.test(sentence)))commitment=true;
  }
- if(completed)return plans.length?null:{kind:'completed',scope};
+ if(completed&&!plans.length)return {kind:'completed',scope};
+ if(completed&&!nextResetDay)return null;
  if(plans.length)return plans.length===1&&!/\btiming is tentative\b|\bassuming\b/i.test(text)?plans[0]:null;
  return commitment?{kind:'commitment',scope}:null;
 }

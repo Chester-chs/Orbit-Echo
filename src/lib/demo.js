@@ -25,7 +25,7 @@ export function createDemo(now = Date.now()) {
         author: "Demo source",
         original:
           "Synthetic example: a banked reset is available for eligible accounts.",
-        translation: "合成示例：符合条件的账号可使用一次重置券。",
+        translation: "合成示例：符合条件的账号可使用一次重置卡。",
       },
       ...[94, 158, 251, 310, 410, 455].map((hours, index) => ({
         postId: `90000${index + 3}`,

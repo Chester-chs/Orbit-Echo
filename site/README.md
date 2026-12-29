@@ -1,18 +1,38 @@
-# Orbit Echo · Combined site
+# Orbit Echo website
 
-This Vue 3 / Vite build is the main public interface. It also imports the reset parser, time helpers and translations from the repository's `src/lib`. Keep those modules with this folder.
+[English guide](../README.md) · [简体中文指南](../README.zh-CN.md) · [Live site](https://orbit-echo.pages.dev/)
 
-## Local checks
+This is the Vue 3 and Vite app behind **AI updates** and **Codex resets**. Keep the repository together. The app imports time, calendar, translation and reset helpers from [the shared library](../src/lib/).
 
-Run `npm ci`, `npm test`, `npm run build` and `npm run test:runtime` inside `site` with Node.js 24. The Worker test uses a temporary SQLite database and a simulated notification provider. `npm run preview` starts a local server on port 4177. For browser checks install the Chromium version matching Playwright, then use `npm run qa:combined`. This check reads the two public Codex endpoints and does not submit device data.
+## Run locally
 
-## Public data boundaries
+Use Node.js 24. From the `site` directory, run the following commands.
 
-- The main page contains AI updates. `#codex` switches to Codex. The calendar, saved items, research filter and provider links keep their previous addresses.
-- The web Worker reads only the public Codex feed and forecast archive. The browser connects to the Pages origin for all APIs. Only the two exact Codex subscription paths use the CODEX service binding. They pass a separate bearer token, never AI cookies. The browser stores that token after an explicit submission. A pasted example command is parsed as text.
-- On Cloudflare, the site uses a dedicated [HTTP service binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/http/) for these two reads. The adapter builds requests from a fixed path map and forwards no cookies, user headers or query strings. The Codex service allows the exact Orbit origin for subscription management.
-- AI announcements arrive via the existing private service binding. A separate installation starts with the curated archive and needs its own upstream publisher for live AI updates. The three files under `monitor/` are public URL and history definitions only.
-- The public Pages entry at [Orbit Echo](https://orbit-echo.pages.dev/) uses the bindings in `entry.wrangler.jsonc`. The build copies only the entry module to `build/pages/_worker.js`. The WEB service retains its original SQLite Durable Object and publisher binding. The previous Orbit hostname runs `server/moved.mjs` to forward bookmarks. For a separate deployment configure your own hostnames in the entry, redirects, frontend and subscription allowlist. Supply `BARK_CIPHER_SECRET` as a 32-byte hexadecimal secret on the WEB service only. Never commit a real secret or overwrite an existing key during deployment.
-- Time zone, theme, language, provider order and bookmarks are local preferences. A temporary snapshot of public Codex results can be used during a connection failure. The page labels stale data and withholds expired forecasts.
+```sh
+npm ci
+npm test
+npm run build
+npm run test:runtime
+npm run preview
+```
 
-[Liquid Glass](https://github.com/bilalgursen/liquid-glass) is distributed under the included MIT license. The site provides third-party notices at `/licenses.txt`.
+Open [the preview](http://127.0.0.1:4177). Rebuild after editing the app. The preview uses the bundled AI archive and reads public Codex data over the network. Service status and GitHub results may be unavailable locally. Keep real Bark addresses out of the preview.
+
+The runtime test uses a temporary database and simulated notification requests. For browser checks, install the Chromium version required by Playwright and run `npm run qa:combined`. The root project has its own checks. Run `npm ci`, `npm test` and `npm run build` from the repository root to check the original client and collector.
+
+## Where the data comes from
+
+- **AI updates** combines a curated archive with articles from a separate publisher. A new installation needs its own publisher for live articles. The daily brief groups entries by date for browsing on the web. It has no Bark subscription.
+- **Models** uses [dated benchmark results](src/explore/models.mjs). Costs reflect the evaluation settings. [Status and GitHub](server/explore.mjs) use official service pages and GitHub Search. A saved repository list carries its snapshot date.
+- **Codex resets** uses public posts and completion evidence. The [reset clock](src/codex/reset-clock.mjs) checks the current plan. [Historical observations](server/observations.mjs) supplement the charts only. [How to read the timestamps](../docs/MINUTE_DISCOVERY.en.md)
+- **Sharing** generates PNGs in the browser. QR codes open the public AI or Codex section. **Copy text** includes a public link.
+
+## Preferences and alerts
+
+Language, time zone, theme, provider order and bookmarks stay in the current browser. A temporary copy of the Codex feed can keep the page readable during an outage. Check the sync label before relying on a displayed time.
+
+AI and Codex have separate [Bark subscriptions](../docs/BARK_SETUP.en.md). Device keys are encrypted. AI uses a first-party cookie for management. Codex stores its management token in this browser. Unsubscribing removes the address for that section.
+
+Public reads and subscription management use separate routes. For an independent deployment, configure the public origin, service bindings and encrypted storage for your own services. Keep secrets outside the repository and retain the encryption keys for existing subscriptions.
+
+[Liquid Glass](https://github.com/bilalgursen/liquid-glass) is distributed under the included MIT license. The build includes [third-party notices](https://orbit-echo.pages.dev/licenses.txt).

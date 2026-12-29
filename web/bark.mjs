@@ -1,6 +1,7 @@
 import {getForecast,formatTime} from '../src/lib/domain.mjs';
 import {chineseText,localizedWindow} from '../src/lib/localized-content.mjs';
 import {interpretResetDirective,isCurrentPlanNotice,annotateResetPlan,resetNoticeKey} from '../src/lib/reset-plan.mjs';
+import {noticeScope} from './benefits.mjs';
 
 const iso=value=>new Date(value).toISOString();
 const number=(value,fallback,min,max)=>Number.isFinite(Number(value))&&value!==undefined?Math.max(min,Math.min(max,Math.round(Number(value)))):fallback;
@@ -32,9 +33,17 @@ export function formatBark(job,{language='zh'}={}) {
  const zh=language==='zh',e=job.event||{};
  const url=new URL(SITE);
  let title,body;
- if(job.kind==='test'){
+ if(job.kind==='reminder'){
+  title=zh?'星轨 · Codex 即将重置':'Orbit Echo · Codex reset approaching';
+  body=(zh?(e.before||e.approximate?'最晚计划时间':'计划时间'):(e.before||e.approximate?'Planned deadline':'Planned time'))+'\n'+bothTimes(e.scheduledAt,zh)+'\n'+(zh?'可能提前完成，以实际观测为准。':'May finish early. Check live status for completion.');
+  url.hash='/pages/index/index?record='+encodeURIComponent(e.id);
+ }else if(job.kind==='card'){
+  title=zh?'星轨 · Claude 重置卡公告':'Orbit Echo · Claude reset offer';
+  body=zh?'Claude 帮助中心发布了重置卡活动。请查看适用套餐和期限，实际到账以用量页为准。':'Claude published a limit reset offer. Check eligibility, dates and your Usage page.';
+  if(/^https:\/\/support\.claude\.com\/en\/articles\/\d+-[a-z0-9-]+$/.test(e.url||''))url.href=e.url;
+ }else if(job.kind==='test'){
   title=zh?'Codex 回响 · 锁屏推送测试':'Codex Echo · Push test';
-  body=zh?'这是一条测试通知，不代表发生重置或出现新的预测。\n\n通知由云端发送，关闭网页和电脑后仍可运行。请确认 iPhone 锁屏时能看到这条消息，点击可打开回响网页。':'This is a test, not a reset announcement or a new forecast.\n\nSent by the cloud service, independently of the website and your computer. Please check this message on your iPhone Lock Screen. Tap to open Echo.';
+  body=zh?'这是一条测试通知，不代表发生重置。\n\n通知由云端发送，关闭网页和电脑后仍可运行。请确认 iPhone 锁屏时能看到这条消息，点击可打开回响网页。':'This is a test, not a reset announcement.\n\nSent by the cloud service, independently of the website and your computer. Please check this message on your iPhone Lock Screen. Tap to open Echo.';
  }else if(job.kind==='alert'&&e.kind==='tweet'){
   const label=zh?'来源原话':'Original post',quote=clip(e.original,2000),translation=zh?'\n\n中文译文\n'+clip(chineseText(e.original,e.translation)):'';
   const parent=e.parent?.original?'\n\n'+(zh?'父帖原话':'Parent post')+'\n'+clip(e.parent.original,1000)+(zh?'\n'+clip(chineseText(e.parent.original,e.parent.translation),1000):''):'';
@@ -64,7 +73,7 @@ export function formatBark(job,{language='zh'}={}) {
    url.hash='/pages/index/index?record='+encodeURIComponent(e.id);
    return {title,body,group:zh?'Codex 回响':'Codex Echo',url:url.href,icon:SITE+'static/pulse.png',sound:'bell',level:'active'};
   }
-  const type=e.resetTypes?.length>1?(zh?'全局重置 + 重置券':'Global + reset credit'):e.resetType==='banked'?(zh?'重置券公告':'Reset credit announcement'):(zh?'全局重置公告':'Global reset announcement');
+  const type=e.resetTypes?.length>1?(zh?'全局重置 + 重置卡':'Global + reset credit'):e.resetType==='banked'?(zh?'重置卡公告':'Reset credit announcement'):(zh?'全局重置公告':'Global reset announcement');
   title=plan?.kind==='completed'?(zh?'Codex 回响 · 来源确认重置完成':'Codex Echo · Reset completion confirmed'):(zh?'Codex 回响 · ':'Codex Echo · ')+type;
   const quote=clip(zh?chineseText(e.original,e.translation):e.original);
   body=zh?`消息原话（中文译文）\n${quote}\n\n实际重置时间\n${e.resetAt?bothTimes(e.resetAt,true):'未说明，无法确定'}\n\n说明\n公开公告不代表你的账号额度已恢复，请以账号显示为准。\n\n发帖时间\n${bothTimes(e.postedAt,true)}\n\n来源：Tibo · @thsottiaux。点通知查看完整推文与出处。`:`Original announcement\n${quote}\n\nActual reset time\n${e.resetAt?bothTimes(e.resetAt,false):'Not stated; cannot be determined.'}\n\nA public announcement does not confirm your account allowance has recovered.\n\nPublished\n${bothTimes(e.postedAt,false)}\n\nSource: Tibo · @thsottiaux. Tap for the full post and source.`;
@@ -74,6 +83,14 @@ export function formatBark(job,{language='zh'}={}) {
   const basis=clip(zh?chineseText(e.basis,e.basisZh):e.basis),window=clip(zh?localizedWindow(e.windowText,'zh'):e.windowText||'See source',300);
   body=zh?`来源预测：${e.probability}%\n这是 AIPlanWatch 的来源判断，非官方承诺，也不是 Tibo 本人给出的概率。\n\n来源依据\n${basis}\n\n来源时间描述\n${window}（以来源记录时刻为起点）\n\n来源记录于\n${bothTimes(e.publishedAt,true)}\n\n有效期至\n${bothTimes(e.validUntil,true)}\n\n点通知查看当前预测与完整出处。`:`Source estimate: ${e.probability}%\nAn AIPlanWatch assessment, not an official promise or a probability stated by Tibo.\n\nBasis\n${basis}\n\nSource window\n${window} (from the source record time)\n\nSource recorded\n${bothTimes(e.publishedAt,false)}\n\nValid until\n${bothTimes(e.validUntil,false)}\n\nTap for the current assessment and full source.`;
   url.hash='/pages/index/index?forecast=1';
+ }
+ const scope=e.noticeScope??noticeScope(e);
+ if(scope==='banked'){
+  title=zh?'星轨 · Codex 重置卡公告':'Orbit Echo · Codex banked reset';
+  body=(zh?'公开发卡消息，请在用量页确认是否到账和有效期。':'Public offer. Check your Usage page for eligibility and expiry.')+'\n'+(e.scheduledAt?bothTimes(e.scheduledAt,zh)+'\n':'')+clip(zh?chineseText(e.original,e.translation):e.original);
+ }else if(scope==='mixed'){
+  title=zh?'星轨 · Codex 重置与重置卡公告':'Orbit Echo · Codex reset and banked reset';
+  body=(zh?'重置卡是否到账及有效期请查看用量页。':'Check your Usage page for card eligibility and expiry.')+'\n'+body;
  }
  if(job.kind==='reset'&&e.textSource?.startsWith('https://codex-reset.com/'))body+='\n\nData: codex-reset.com';
  return {title,body,group:zh?'Codex 回响':'Codex Echo',url:url.href,icon:SITE+'static/pulse.png',sound:'bell',level:'active'};

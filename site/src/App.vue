@@ -1,4 +1,8 @@
 <script setup>
+import Share from './Share.vue'
+import {highlights,lead,releaseLabel} from './highlights.mjs'
+import Bulletin from './explore/Bulletin.vue'
+import Explore from './explore/Explore.vue'
 import {computed, ref, watch, onMounted,onUnmounted,nextTick} from 'vue'
 import { ArrowUpRight, ArrowRight, ArrowLeft, Bookmark, BookmarkCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Bell, BellRing, Globe, Layers, Search, SlidersHorizontal, RefreshCw, X, CalendarOff, Radio, SquareTerminal, Info, ExternalLink } from '@lucide/vue'
 import {brands,groups,topics,icons,zones,lang,t,category,zone,zonename,getPref,savePref,shortDate,monthLabel,clock} from './ui.js'
@@ -25,6 +29,7 @@ const savedPref=getPref('saved',[])
 const saved=ref(Array.isArray(savedPref)?savedPref:[])
 const notice=ref(''),connected=ref(false)
 const now=ref(Date.now()),items=ref(archive),heroIndex=ref(0)
+const services=ref(null),projects=ref(null)
 const today=computed(()=>dayKey(now.value,zone.value))
 const month=ref(today.value.slice(0,7))
 const syncing=ref(false),fetched=ref(0),checked=ref(null),degraded=ref(false),offline=ref(false)
@@ -64,9 +69,7 @@ const localOnly=ref(false)
 const scienceMode=computed(()=>type.value==='science'&&section.value==='home'&&!group.value)
 const heroes=computed(()=>{
  if(scienceMode.value)return items.value.filter(it=>it.category==='science').slice(0,4)
- const top=items.value.filter(it=>it.category==='model')
- const seen=new Set()
- return top.filter(it=>!seen.has(it.org)&&seen.add(it.org))
+ return highlights(items.value)
 })
 const hero=computed(()=>heroes.value[heroIndex.value]||heroes.value[0]||items.value[0])
 const heroOrg=computed(()=>hero.value.org)
@@ -157,7 +160,10 @@ async function refresh(show=false){
   if(!res.ok)throw Error()
   const data=await res.json()
   if(!Array.isArray(data.items)||!data.items.length)throw Error()
-  items.value=data.items;checked.value=data.checkedAt?Date.parse(data.checkedAt):null
+  const shown=hero.value?.org
+  items.value=data.items.map(releaseLabel);checked.value=data.checkedAt?Date.parse(data.checkedAt):null
+  if(group.value && shown===group.value)heroIndex.value=Math.max(0,heroes.value.findIndex(it=>it.org===group.value))
+  services.value=data.services;projects.value=data.projects
   degraded.value=Boolean(data.partial);localOnly.value=Boolean(data.local);offline.value=false
   fetched.value=Date.now();now.value=fetched.value
   if(show)say(t('动态已刷新','Releases refreshed'))
@@ -207,13 +213,14 @@ onUnmounted(()=>{clearInterval(auto);clearTimeout(escapeTimer);window.removeEven
  </div>
 </header>
 <main class="shell" id="area-feed" aria-labelledby="area-ai" v-show="!codex">
+ <Bulletin v-if="section==='home'" :now="now"/>
  <div v-if="section!=='saved'" class="panels" :class="{wide:section==='calendar'}">
   <section v-if="section==='home'" class="spot" :class="[heroOrg,{discovery:scienceMode}]" @touchstart.passive="heroTouch=$event.touches[0].clientX" @touchend.passive="swipe" aria-roledescription="carousel" :aria-label="scienceMode?category.science:t('近期模型','New models')">
    <div class="planet"><Surface kind="sky" :revision="heroOrg"/></div>
    <div class="hero-inner" :key="hero.id">
     <div class="hero-meta"><img :src="icons[heroOrg]" alt=""/>{{brands[heroOrg]}}<em></em><span>{{scienceMode?tagLabel(hero):t('新模型发布','Model release')}}</span></div>
     <h1 :class="{long:hero.title[lang].length>18}">{{hero.title[lang]}}</h1>
-    <p>{{hero.summary[lang]}}</p>
+    <p>{{lead(hero.summary[lang],lang==='zh'?78:150)}}</p>
     <div class="hero-more"><button class="read" @click="open('detail',hero)"><Surface kind="clear" :revision="heroOrg"/>{{t('查看详情','View details')}}<ArrowUpRight :size="17"/></button><time>{{shortDate(hero.date,true)}}</time></div>
    </div>
    <div class="carousel"><div class="pips"><button v-for="(it,i) in heroes" :key="it.id" :aria-label="it.title[lang]" :class="{current:i===heroIndex}" @click="heroIndex=i"></button></div>
@@ -239,6 +246,7 @@ onUnmounted(()=>{clearInterval(auto);clearTimeout(escapeTimer);window.removeEven
    <div class="legend"><span v-for="org in groups" :key="org"><i :class="org"></i>{{brands[org]}}</span><button class="legend-research" @click="selectTopic('science')" :title="category.science"><i class="science"></i>{{t('科研','Science')}}</button></div>
   </section>
  </div>
+ <Explore v-if="section==='home'&&!codex" :items="items" :now="now" :services="services" :projects="projects" @detail="open('detail',$event)"/>
  <section id="feed" :class="{standalone:section==='saved'}">
   <div class="feed-head">
    <div class="heading"><button class="square back-to-feed" v-if="section==='saved'" @click="go('home')" :aria-label="t('返回动态','Back to feed')"><ArrowLeft :size="18"/></button><h2>{{title}}</h2><button class="clear-date" v-if="selected" @click="selected=''" :aria-label="t('清除日期','Clear date')"><X :size="15"/></button>
@@ -303,6 +311,7 @@ onUnmounted(()=>{clearInterval(auto);clearTimeout(escapeTimer);window.removeEven
    <time>{{shortDate(active.date,true)}}<span v-if="active.field"> · {{active.field[lang]}}</span><span v-if="active.createdAt"> · {{t('收录于 ','Indexed at ')}}{{clock(active.createdAt)}} {{zonename}}</span></time>
    <p>{{active.summary[lang]}}</p><p v-if="active.detail?.[lang]">{{active.detail[lang]}}</p>
    <div class="detail-actions">
+    <Share :title="active.title[lang]" :text="active.summary[lang]" :url="active.url" :label="brands[active.org]+' · '+shortDate(active.date,true)" :subtitle="tagLabel(active)"/>
     <a class="primary" target="_blank" rel="noreferrer noopener" :href="active.url">{{t('查看官方原文','Official source')}}<ExternalLink :size="15"/></a>
     <button class="secondary" @click="bookmark(active)"><component :is="saved.includes(active.id)?BookmarkCheck:Bookmark" :size="16"/>{{saved.includes(active.id)?t('已收藏','Saved'):t('收藏','Save')}}</button>
    </div>
@@ -311,7 +320,7 @@ onUnmounted(()=>{clearInterval(auto);clearTimeout(escapeTimer);window.removeEven
   <CodexSubscription v-else-if="modal==='codex-bark'"/>
   <template v-else>
    <p>{{t('星轨追踪 OpenAI、Claude、DeepSeek 和 Gemini 的重要更新。科研栏目收录 AI 直接参与的重大成果。OpenAI 数学仓库的重大新手稿可在独立核验前发布，均明确标注「待复核」。','Orbit Echo follows OpenAI, Claude, DeepSeek and Gemini. We cover major scientific work with a direct AI contribution. Significant new manuscripts from OpenAI Math are marked pending review until independently checked.')}}</p>
-   <p>{{t('Codex 板块展示公开重置记录和第三方预测，不读取个人余额。两个板块都可以单独管理 Bark 提醒。','Codex shows public reset records and third-party forecasts without accessing your quota. Each section has its own Bark settings.')}}</p>
+   <p>{{t('Codex 板块展示公开重置记录和发卡公告，不读取个人余额。两个板块都可以单独管理 Bark 提醒。','Codex shows public reset records and card offers without accessing your quota. Each section has its own Bark settings.')}}</p>
    <div class="sources"><a href="https://github.com/Chester-chs/Orbit-Echo" target="_blank" rel="noopener noreferrer">GitHub<ArrowUpRight :size="14"/></a></div>
    <div class="sources"><a v-for="[name,url] in [['OpenAI','https://developers.openai.com/api/docs/changelog'],['Claude','https://platform.claude.com/docs/en/release-notes/overview'],['DeepSeek','https://api-docs.deepseek.com/zh-cn/updates/'],['Gemini','https://aistudio.google.com/docs/changelog']]" :key="name" :href="url" target="_blank" rel="noreferrer noopener">{{name}}<ArrowUpRight :size="14"/></a></div>
    <p>{{t('历史动态由人工选录。后续更新由自动监控和 AI 筛选，可能延迟或遗漏，请以官方原文为准。日历保留官方日期；没有发布日期时使用收录日期。时区只影响当前日期与时刻显示。','Past highlights are curated. Automated monitoring and AI selection may miss or delay updates. Check the original source. The calendar uses official dates or, if unavailable, the date first seen. Time zones apply to today and clock times.')}}</p>

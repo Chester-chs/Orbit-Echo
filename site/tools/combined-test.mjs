@@ -62,11 +62,8 @@ try{
    await click('.cx-panel .calendar .day.marked')
    await page.locator('.cx-panel dialog[open]').waitFor()
    await fit();await click('.cx-panel .close')
+   assert.equal(await page.locator('.cx-estimate').count(),0)
    await click('.cx-grid article:nth-child(2) .cx-title button')
-   await page.locator('.cx-panel dialog[open]').waitFor()
-   await page.waitForFunction(()=>document.querySelector('.cx-panel dialog')?.innerText.includes('%'))
-   await click('.cx-panel .close')
-   await click('.cx-grid article:nth-child(3) .cx-title button')
    await page.locator('.cx-panel dialog[open]').waitFor()
    await fit();await click('.cx-panel .close')
    await page.locator('#codex-posts .search input').fill('zzzzzzzzzznothing')
@@ -87,7 +84,7 @@ try{
    await fit()
    assert.ok(!requests.some(x=>x.startsWith('/api/codex/bark')))
    assert.deepEqual(errors,[])
-   console.log('Navigation, preserved filters, source data, calendar, forecast, time converter, back/forward, English and error checks passed:',width)
+   console.log('Navigation, preserved filters, source data, calendar, time converter, back/forward, English and error checks passed:',width)
   }catch(error){await shot('issue');console.log(errors,requests.slice(-8));throw error}
   finally{await page.close()}
  }

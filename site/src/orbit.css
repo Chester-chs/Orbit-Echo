@@ -78,3 +78,11 @@
  .topbar .codex-alert{padding-inline:8px}
  .area-switch nav button{font-size:12px;gap:5px}
 }
+/* Small header icons keep their size and gain a finger-sized hit area. */
+.theme-button,.topbar .zone,.language button{position:relative}
+@media(max-width:940px){
+ .actions .theme-button{width:30px;height:30px}
+ .theme-button::after,.topbar .zone::after,.language button::after{content:'';position:absolute;inset:-7px -4px}
+}
+@media(max-width:375px){.actions .theme-button{width:26px;height:26px}}
+.hero-inner p{text-wrap:pretty}

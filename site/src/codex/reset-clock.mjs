@@ -1,0 +1,71 @@
+import {latestResetInfo} from '../../../src/lib/latest-reset.mjs'
+import {getResetPlanState, formatPlanCountdown} from '../../../src/lib/reset-plan.mjs'
+
+const HOUR = 3600000
+const DAY = 24 * HOUR
+const isGlobal = row => row.resetTypes?.includes('automatic') ||
+  !(row.type === 'banked' || row.resetType === 'banked' || row.resetTypes?.includes('banked'))
+
+// Resolve the evidence once per feed snapshot, not once per second. A banked
+// credit is a separate offer and must not replace the global reset clock.
+export function resolveResetTimeline(posts, records, confirmation, now) {
+  // The public timeline can receive a confirmation before the historical feed.
+  // Preserve the richer resetAt from the archive when both include the post.
+  const byId = new Map(posts.map(row => [row.id,row]))
+  for (const row of records) {
+    const post = byId.get(row.id)
+    if (!post || post.visibilityOnly || row.resetAt || row.type === 'scheduled' || !isGlobal(row)) {
+      byId.set(row.id,row)
+    }
+  }
+  const rows = [...byId.values()].filter(isGlobal)
+  const source = byId.get(confirmation?.id)
+  const proof = source && !isGlobal(source) ? null : confirmation
+  const latest = latestResetInfo(rows.filter(r => r.category === 'reset' || !r.category), rows, proof, now)
+  let plan = rows.some(r => r.type === 'scheduled') ? getResetPlanState(rows, now, proof) : null
+  // A recorded effective time in a direct follow-up can precede the confirmation feed.
+  if (plan && ['scheduled','awaiting'].includes(plan.phase) && latest?.basis === 'actual'
+      && latest.at >= Date.parse(plan.record.postedAt)
+      && [latest.record.id,latest.record.inReplyToId,latest.record.parent?.id].includes(plan.record.id)) {
+    plan = {...plan,phase:'completed',completedAt:latest.at,confirmation:latest.record,remainingMs:0}
+  }
+  return {latest, plan}
+}
+
+// The shared parser sets approximate both for relative times ("in 10 min")
+// and for upper bounds ("by 4pm"). Only the latter is a deadline.
+export function targetKind(plan) {
+  if (plan?.before) return 'deadline'
+  if (!plan?.approximate) return 'scheduled'
+  return /\bwithin\b|\bby\s+(?:end of\b|eod\b|\d)|分钟内|小时内/i.test(plan.record?.original || '')
+    ? 'deadline' : 'estimate'
+}
+
+// Derive time from absolute instants. Never promote a deadline or the date of
+// an announcement to a completed reset, even if the page was asleep at zero.
+export function displayPlan(plan, now) {
+  if (!plan) return null
+  if (plan.phase === 'completed' || plan.phase === 'observed') {
+    return Number.isFinite(plan.completedAt) && now - plan.completedAt < HOUR ? plan : null
+  }
+  if (plan.phase === 'cancelled') {
+    return now - Date.parse(plan.confirmation?.postedAt) < DAY ? plan : null
+  }
+  const target = Date.parse(plan.scheduledAt)
+  if (!Number.isFinite(target) || now - target >= DAY) return null
+  return target <= now ? {...plan,phase:'awaiting',remainingMs:0} : plan
+}
+
+export function resetClock(plan, latest, now) {
+  const end = plan?.phase === 'scheduled' ? Date.parse(plan.scheduledAt) : NaN
+  const countdown = end > now
+  const known = ['actual','observed','confirmed'].includes(latest?.basis) && Number.isFinite(latest.at) && latest.at <= now
+  if (!countdown && !known) return null
+  const seconds = countdown ? Math.ceil((end - now) / 1000) : Math.floor((now - latest.at) / 1000)
+  if (!Number.isFinite(seconds)) return null
+  return {
+    mode:countdown?'countdown':'elapsed',
+    days:Math.floor(seconds / 86400),
+    time:formatPlanCountdown(seconds % 86400 * 1000)
+  }
+}

@@ -168,6 +168,7 @@ test('a failed or throttled first feed read still fences historical KV plans',as
 });
 test('strong provider labels never turn replies to other people into alerts; missing parents can arrive later',async()=>{
  const e=await setup(),other=record('Global reset by EOD.','2117536046041595907',NOW-500,{is_reply:true,replying_to:'poteto'}),parent=record('Loading a banked reset.','2117536046041595908',NOW-2000),child=record('Will be there by EOD PST.','2117536046041595909',NOW-1000,{is_reply:true,replying_to:'thsottiaux',in_reply_to_tweet_id:parent.id});
+ enableCards(e);
  const logs=[];await tweets.discoverTiboPosts(e,{now:NOW,...source(feed([other,child])),log:r=>logs.push(r)});assert.equal(e.NOTIFY_DB.sql.prepare('SELECT count(*) n FROM bark_events').get().n,0);assert.ok(logs.some(l=>l.reason==='reply_to_other'));assert.ok(logs.some(l=>l.reason==='parent_missing'));
  await tweets.discoverTiboPosts(e,{now:NOW+60000,...source(feed([other,child,parent])),log});const event=JSON.parse(e.NOTIFY_DB.sql.prepare('SELECT payload FROM bark_events').get().payload);assert.equal(event.tweetClass,'plan');assert.equal(event.scope,'banked');assert.equal(e.kv.records.length,3);
 });
@@ -180,7 +181,7 @@ test('KV failure cannot prevent direct D1 alert delivery',async()=>{
  const e=await setup(),upstream=source(feed([record()])),sent=[];e.RADAR.get=async()=>{throw new Error('KV temporarily unavailable');};await worker.scheduled({cron:'* * * * *'},e,{}, {now:NOW,...upstream,send:async j=>{sent.push(j);return {state:'sent'};}});assert.equal(sent.length,1);
 });
 test('a self-reply inherits a parent from the preceding minute even when KV is unavailable',async()=>{
- const e=await setup(),parent=record('Loading a banked reset.','2117536046041595908',NOW-2000),child=record('Will be there by EOD PST.','2117536046041595909',NOW-1000,{is_reply:true,replying_to:'thsottiaux',in_reply_to_tweet_id:parent.id});await tweets.discoverTiboPosts(e,{now:NOW,...source(feed([parent])),log});e.RADAR.get=async()=>{throw new Error('KV unavailable');};const sent=[];await worker.scheduled({cron:'* * * * *'},e,{}, {now:NOW+60000,...source(feed([child])),send:async j=>{sent.push(j);return {state:'sent'};}});assert.equal(sent.length,1);assert.equal(sent[0].event.scope,'banked');
+ const e=await setup(),parent=record('Loading a banked reset.','2117536046041595908',NOW-2000),child=record('Will be there by EOD PST.','2117536046041595909',NOW-1000,{is_reply:true,replying_to:'thsottiaux',in_reply_to_tweet_id:parent.id});enableCards(e);await tweets.discoverTiboPosts(e,{now:NOW,...source(feed([parent])),log});e.RADAR.get=async()=>{throw new Error('KV unavailable');};const sent=[];await worker.scheduled({cron:'* * * * *'},e,{}, {now:NOW+60000,...source(feed([child])),send:async j=>{sent.push(j);return {state:'sent'};}});assert.equal(sent.length,1);assert.equal(sent[0].event.scope,'banked');
 });
 test('a legacy reset sent first covers the subsequent completion tweet and provider event',async()=>{
  for(const measured of [false,true]){const e=await setup(),post=record('The reset is complete.'),recipient=e.NOTIFY_DB.sql.prepare('SELECT device_hash FROM bark_subscriptions').get().device_hash;
@@ -238,3 +239,98 @@ test('an older provider observation cannot downgrade the same event after Tibo c
  for(const [index,alert] of [observed,official,observed].entries())await discoverCodexReset(e,{now:NOW+index*60000,...source(feed(),alert)});
  const response=await handleRequest(new Request('https://radar.test/api/feed'),e,{},NOW+120000);assert.equal((await response.json()).resetConfirmation.confirmationSource,'tibo_confirmed');
 });
+function enableCards(e){
+ e.NOTIFY_DB.sql.prepare("INSERT INTO bark_meta(name,value) SELECT 'card-prefs:'||device_hash,? FROM bark_subscriptions").run(JSON.stringify({codexCards:NOW-3000}));
+}
+
+async function dispatchMock(e,now,sent){
+ const send=async job=>{sent.push(job);return {state:'sent',code:'provider_accepted'};};
+ await runVisitorBark(e,e.kv,{now,send});
+ if(e.BARK_QUEUE?.messages.length){
+  const messages=e.BARK_QUEUE.messages.splice(0).map(({body})=>({body,ack(){},retry(){}}));
+  const result=await consumeBarkBatch({messages},e,{now,send});
+  assert.ok(result.d1Queries<=48);
+ }
+}
+for(const queue of [false,true]){
+ const path=queue?'Queue':'direct';
+ test(path+' ignores a generic provider confirmation attached to a banked-only post',async()=>{
+  for(const cards of [true,false]){
+   const e=await setup({queue}),sent=[],p=record('Banked reset is online');
+   if(cards)enableCards(e);
+   const alert={id:p.id,kind:'reset',state:'confirmed',source_at:p.at,summary:'Observed reset',url:p.url,confirmation_source:'operator_observed',observed_at:p.at};
+   await discoverCodexReset(e,{now:NOW,...source(feed(),alert)});
+   await tweets.discoverTiboPosts(e,{now:NOW,...source(feed([p])),log});
+   await dispatchMock(e,NOW,sent);
+   await dispatchMock(e,NOW+60000,sent);
+   assert.deepEqual(sent.map(j=>j.event.kind),cards?['tweet']:[]);
+  }
+ });
+ test(path+' keeps distinct global and banked completions in both orders',async()=>{
+  for(const cardFirst of [true,false]){
+   const e=await setup({queue}),sent=[];enableCards(e);
+   const card='The banked reset is complete.',global='The reset is complete.';
+   const first=record(cardFirst?card:global),next=record(cardFirst?global:card,'2117536046041595909',NOW+59000);
+   await tweets.discoverTiboPosts(e,{now:NOW,...source(feed([first])),log});
+   await dispatchMock(e,NOW,sent);
+   await tweets.discoverTiboPosts(e,{now:NOW+60000,...source(feed([next,first],[],NOW+60000)),log});
+   await dispatchMock(e,NOW+60000,sent);
+   await dispatchMock(e,NOW+120000,sent);
+   assert.deepEqual(sent.map(j=>j.event.id),[first.id,next.id]);
+  }
+ });
+ test(path+' shares the grant key across feed and history, including the old commitment key',async()=>{
+  for(const order of ['feed-first','history-first','legacy']){
+   const e=await setup({queue}),sent=[],p=record('Banked reset is online');enableCards(e);
+   const addHistory=()=>e.kv.records=[{id:p.id,url:p.url,original:p.text,postedAt:p.at,category:'reset',resetType:'banked'}];
+   if(order==='history-first')addHistory();
+   else await tweets.discoverTiboPosts(e,{now:NOW,...source(feed([p])),log});
+   await dispatchMock(e,NOW,sent);
+   if(order==='legacy')e.NOTIFY_DB.sql.prepare("UPDATE bark_events SET event_key=?").run('alert:tweet:'+p.id+':commitment');
+   if(order==='history-first')await tweets.discoverTiboPosts(e,{now:NOW+60000,...source(feed([p],[],NOW+60000)),log});
+   else addHistory();
+   await dispatchMock(e,NOW+60000,sent);
+   await dispatchMock(e,NOW+120000,sent);
+   assert.deepEqual(sent.map(j=>j.event.id),[p.id],order);
+  }
+ });
+ test(path+' delivers a mixed announcement once through either opt-in, and a pure grant only with consent',async()=>{
+  for(const resets of [false,true])for(const cards of [false,true])for(const mode of ['mixed-history','mixed-plan','pure']){
+   const e=await setup({queue}),sent=[];
+   if(cards)enableCards(e);
+   if(!resets)e.NOTIFY_DB.sql.prepare('UPDATE bark_subscriptions SET reset_alerts=0').run();
+   if(mode==='mixed-history'){
+    const p=record('A public reset','2071740419030053227');
+    e.kv.records=[{id:p.id,url:p.url,original:p.text,postedAt:p.at,category:'reset',resetType:'automatic',resetTypes:['automatic','banked']}];
+   }else{
+    const p=record(mode==='pure'?'Banked reset is online':'Global reset and banked reset in 2 hours.');
+    await tweets.discoverTiboPosts(e,{now:NOW,...source(feed([p])),log});
+   }
+   await dispatchMock(e,NOW,sent);await dispatchMock(e,NOW+60000,sent);
+   assert.equal(sent.length,Number(cards||resets&&mode!=='pure'),JSON.stringify({resets,cards,mode}));
+  }
+ });
+ test(path+' keeps the global reminder even if a late grant targets the same time',async()=>{
+  const e=await setup({queue}),sent=[];enableCards(e);
+  const global=record('We will reset in 1 hour.');
+  const later=NOW+51*60000,card=record('The banked reset will happen in 9 minutes.','2117536046041595909',later-1000);
+  await tweets.discoverTiboPosts(e,{now:NOW,...source(feed([global])),log});
+  await dispatchMock(e,NOW,sent);
+  await tweets.discoverTiboPosts(e,{now:later,...source(feed([card,global],[],later)),log});
+  await dispatchMock(e,later,sent);
+  await dispatchMock(e,later+60000,sent);
+  assert.deepEqual(sent.filter(j=>j.kind==='reminder').map(j=>j.event.id),[global.id]);
+ });
+ test(path+' keeps concurrent global and banked plans separate',async()=>{
+  const e=await setup({queue}),sent=[];enableCards(e);
+  const global=record('We will reset in 1 hour.',undefined,NOW-2000);
+  const card=record('The banked reset will happen in 2 hours.','2117536046041595909');
+  await tweets.discoverTiboPosts(e,{now:NOW,...source(feed([card,global])),log});
+  await dispatchMock(e,NOW,sent);await dispatchMock(e,NOW+60000,sent);
+  assert.deepEqual(sent.map(j=>j.event.id).sort(),[global.id,card.id]);
+  const later=NOW+50*60000;
+  e.kv.sources=[{status:'ok',lastSuccessAt:iso(later)}];
+  await dispatchMock(e,later,sent);
+  assert.deepEqual(sent.slice(2).map(j=>[j.kind,j.event.id]),[['reminder',global.id]]);
+ });
+}

@@ -1,3 +1,4 @@
+import {codexOptIn,noticeScope} from './benefits.mjs';
 import {parseCodexResetFeed,parseCodexResetArchive} from '../backend/codex-reset.mjs';
 import {mergeRecords} from '../backend/sources.mjs';
 import {classifyTiboPost,tiboReplyContext,resetNoticeKey,annotateResetPlan,normalizeResetConfirmation,completionPlanId} from '../src/lib/reset-plan.mjs';
@@ -7,10 +8,11 @@ import {translatePublicText} from '../backend/translate.mjs';
 import {digest} from './bark.mjs';
 const iso=n=>new Date(n).toISOString(),FENCE='tibo-posts:baseline:v1',CONTEXT='tibo-posts:context:v1';
 export async function tiboContext(db,state,now=Date.now()){
- const rows=(await db.prepare("SELECT name,value FROM bark_meta WHERE name IN(?, 'codex-reset:confirmation:v1')").bind(CONTEXT).all()).results;
+ const rows=(await db.prepare("SELECT name,value FROM bark_meta WHERE name IN(?, 'codex-reset:confirmation:v1','benefits:claude:v1')").bind(CONTEXT).all()).results;
  let posts=[],confirmation=null;try{const value=JSON.parse(rows.find(r=>r.name===CONTEXT)?.value||'[]');if(Array.isArray(value))posts=value;}catch{}
  try{confirmation=normalizeResetConfirmation(JSON.parse(rows.find(r=>r.name==='codex-reset:confirmation:v1')?.value||'null'),now);}catch{}
- return {...state,records:mergeRecords(state?.records||[],posts),resetConfirmation:confirmation||state?.resetConfirmation||null};
+ const claudeCards=JSON.parse(rows.find(r=>r.name==='benefits:claude:v1')?.value||'{}').items||[];
+ return {...state,claudeCards,records:mergeRecords(state?.records||[],posts),resetConfirmation:confirmation||state?.resetConfirmation||null};
 }
 export async function discoverTiboPosts(env,{now=Date.now(),fetcher=fetch,translate=text=>translatePublicText(text,{fetcher:(url,options)=>fetch(url,{...options,signal:AbortSignal.timeout(3000)})}),log=x=>console.log(JSON.stringify(x))}={}){
  if(!env.NOTIFY_DB||env.BARK_VISITORS_ENABLED!=='true')return null;
@@ -44,13 +46,15 @@ export async function discoverTiboPosts(env,{now=Date.now(),fetcher=fetch,transl
    const event={...record,original:post.original.slice(0,2000),state:classification.kind==='completed'?'confirmed':classification.kind,tweetClass:classification.kind,sourceAt:post.postedAt,...classification,kind:'tweet',threadId:post.conversationId||parent?.id||post.id};
    if(classification.kind==='plan')event.sourceTextDigest=await digest(post.original);
    if(classification.kind==='completed')event.resetPlanId=completionPlanId(record,relatedRecords,now);
-   const key=classification.kind==='plan'?resetNoticeKey(record):`alert:tweet:${post.id}:${classification.kind}`;
+   event.noticeScope=noticeScope(event);
+   // A card grant seen as a commitment may later appear as a reset in history.
+   const key=classification.kind==='plan'||classification.kind==='commitment'&&event.noticeScope!=='automatic'?resetNoticeKey(record):`alert:tweet:${post.id}:${classification.kind}`;
    events.push({key,event,posted:at});
    log({event:'tweet_alert',id:post.id,class:classification.kind,lagSeconds:Math.round((now-at)/1000),providerKind:post.providerKind,selfReply:reply.selfReply});
   }
   // Batch across posts and subscribers instead of spending one query per post/device.
   if(events.length)await db.prepare(`INSERT OR IGNORE INTO bark_events(recipient,event_key,kind,payload,state,available,created,updated)
-   SELECT s.device_hash,json_extract(p.value,'$.key'),'alert',json_extract(p.value,'$.event'),'pending',?,?,? FROM json_each(?) p JOIN bark_subscriptions s JOIN bark_control c ON c.id=s.device_hash WHERE s.reset_alerts=1 AND c.baseline_at<json_extract(p.value,'$.posted')`).bind(now,now,now,JSON.stringify(events)).run();
+   SELECT s.device_hash,json_extract(p.value,'$.key'),'alert',json_extract(p.value,'$.event'),'pending',?,?,? FROM json_each(?) p JOIN bark_subscriptions s JOIN bark_control c ON c.id=s.device_hash WHERE ${codexOptIn('p')} AND c.baseline_at<json_extract(p.value,'$.posted')`).bind(now,now,now,JSON.stringify(events)).run();
   if(processed.length)await db.prepare("INSERT OR IGNORE INTO bark_meta(name,value) SELECT 'tibo-posts:seen:'||value,? FROM json_each(?)").bind(String(now),JSON.stringify(processed)).run();
   const context=mergeRecords(prior,feed.filter(p=>!p.visibilityOnly)).sort((a,b)=>Date.parse(b.postedAt)-Date.parse(a.postedAt)).slice(0,200);
   await db.prepare('INSERT INTO bark_meta(name,value) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value WHERE value!=excluded.value').bind(CONTEXT,JSON.stringify(context)).run();

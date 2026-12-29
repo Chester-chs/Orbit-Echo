@@ -36,6 +36,12 @@ const local=new Miniflare(convertV4MiniflareOptions({workers:[{
  }},
  outboundService:async request=>{
   const url=new URL(request.url)
+  if(url.href==='https://codex-reset.com/api/timeline'){
+   assert.equal(request.method,'GET')
+   assert.ok(!request.headers.has('Authorization')&&!request.headers.has('Cookie'))
+   return Response.json({events:[{id:'2136995950824673692',url:'https://x.com/thsottiaux/status/2136995950824673692',type:'reset',
+    scope:'global',confirmed:true,banked_grant:false,observation_result:'reset_observed',observed_at:'2026-10-18T13:00:00Z',source:'operator-observed'}]})
+  }
   if(url.origin!=='https://api.day.app')throw Error('Unexpected external call')
   if(url.pathname==='/push')pushes.push(await request.json())
   return Response.json({code:200})
@@ -59,7 +65,9 @@ try{
  const call=(path,method='GET',data,cookie)=>local.dispatchFetch(host+path,{method,headers:{origin:host,'content-type':'application/json',...(cookie?{cookie}:{})},...(data?{body:JSON.stringify(data)}:{})})
  const initial=await (await call('/api/feed')).json()
  assert.ok(initial.items?.length>10)
- assert.equal((await (await call('/api/codex/feed','GET',null,'test=local')).json()).status,'live')
+ const codex=await (await call('/api/codex/feed','GET',null,'test=local')).json()
+ assert.equal(codex.status,'live')
+ assert.deepEqual(codex.observations,[{id:'2136995950824673692',observedAt:'2026-10-18T13:00:00.000Z'}])
  assert.deepEqual((await (await call('/api/codex/forecasts')).json()).forecasts,[])
  assert.equal((await call('/api/codex/bark/subscription')).status,404)
  assert.equal((await call('/api/codex/feed','POST',{})).status,405)

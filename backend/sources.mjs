@@ -120,21 +120,21 @@ export async function fetchText(url,{fetcher=fetch,headers={}}={}) {
  for await(const chunk of response.body){size+=chunk.length;if(size>3_000_000)throw new Error('Upstream response too large');chunks.push(decoder.decode(chunk,{stream:true}));}
  return chunks.join('')+decoder.decode();
 }
-export async function collectPublicSources({fetcher=fetch,now=new Date().toISOString(),backfill=false,codexRequest=path=>fetchCodexReset(path,{fetcher,now:Date.parse(now)})}={}) {
+export async function collectPublicSources({fetcher=fetch,now=new Date().toISOString(),backfill=false,includeForecast=true,codexRequest=path=>fetchCodexReset(path,{fetcher,now:Date.parse(now)})}={}) {
  const sources=[],groups=[];let forecast;
  const request=url=>fetchText(url,{fetcher});
  const results=await Promise.allSettled([
   (async()=>{const p=JSON.parse(await request(TOKEN));if(!Array.isArray(p.resets))throw new Error('Invalid reset API');return p.resets.filter(x=>postId(x.url)&&iso(x.postedAt)).map(x=>({...base(x.url,'',x.detectedAt),postedAt:iso(x.postedAt),timeBasis:'api',resetType:['automatic','banked'].includes(x.resetType)?x.resetType:'unknown'}));})(),
   (async()=>{let url=RADAR+'/history',all=[];for(let i=0;url&&i<(backfill?8:1);i++){const page=parseHistory(await request(url),now);all.push(...page.records);url=page.next;}return all;})(),
   (async()=>{let url=RADAR+'/tibo',all=[];for(let i=0;url&&i<(backfill?8:1);i++){const page=parseTimeline(await request(url));all.push(...page.records);url=page.next;}return all;})(),
-  (async()=>parseWatch(await request(RADAR+'/'),now))(),
+  includeForecast?(async()=>parseWatch(await request(RADAR+'/'),now))():null,
   (async()=>parseBuilderFeed(JSON.parse(await request(BUILDERS_FEED)),now))(),
   (async()=>parseCodexResetFeed(await codexRequest('/api/feed'),Date.parse(now)))(),
   (async()=>parseCodexResetTimeline(await codexRequest('/api/timeline')))(),
   (async()=>parseCodexResetArchive(await codexRequest('/tibo/x'),Date.parse(now)))()
  ]);
  const names=['tokenusage','history','timeline','watch','builders','codexreset-feed','codexreset-timeline','codexreset-archive'];
- results.forEach((r,i)=>{sources.push({name:names[i],status:r.status==='fulfilled'?'ok':r.reason?.code==='minute_budget'?'skipped':'error',checkedAt:now});if(r.status==='fulfilled'){if(i===3)forecast=r.value;else groups.push(r.value);}else if(r.reason?.code!=='minute_budget')console.warn(JSON.stringify({event:'source_error',source:names[i],message:String(r.reason?.message||'Unknown error').slice(0,180)}));});
+ results.forEach((r,i)=>{if(i===3&&!includeForecast)return;sources.push({name:names[i],status:r.status==='fulfilled'?'ok':r.reason?.code==='minute_budget'?'skipped':'error',checkedAt:now});if(r.status==='fulfilled'){if(i===3)forecast=r.value;else groups.push(r.value);}else if(r.reason?.code!=='minute_budget')console.warn(JSON.stringify({event:'source_error',source:names[i],message:String(r.reason?.message||'Unknown error').slice(0,180)}));});
  return {records:mergeRecords(...groups),forecast,sources,checkedAt:now};
 }
 export async function enrichOriginal(record,{fetcher=fetch,bearer='',mirror=true,now=new Date().toISOString()}={}) {

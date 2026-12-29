@@ -10,7 +10,7 @@ const safeHeaders={
  'Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=()'
 }
 const fail=(status,code)=>Response.json({error:code},{status,headers:{...safeHeaders,'Cache-Control':'no-store'}})
-export async function respond(request,assets,bind,fetcher=fetch){
+export async function respond(request,assets,bind,fetcher=fetch,readHistory){
  const url=new URL(request.url),path=url.pathname
  if(url.hostname==='nova-echo.chqua75.workers.dev'){
   if(!['GET','HEAD'].includes(request.method))return fail(410,'site_moved')
@@ -28,7 +28,15 @@ export async function respond(request,assets,bind,fetcher=fetch){
   }
   if(!['GET','HEAD'].includes(request.method))return fail(405,'method_not_allowed')
   if(path==='/api/codex/feed'||path==='/api/codex/forecasts'){
-   const payload=await codexData(path,fetcher)
+   const [payload,history]=await Promise.all([
+    codexData(path,fetcher),
+    path==='/api/codex/feed' && request.method==='GET' && readHistory
+     ? Promise.resolve().then(readHistory).catch(()=>null) : null
+   ])
+   if(history?.observations) {
+    payload.observations=history.observations
+    payload.observationsCheckedAt=history.asOf
+   }
    return new Response(request.method==='HEAD'?null:JSON.stringify(payload),{headers:{...safeHeaders,'Content-Type':'application/json; charset=utf-8','Cache-Control':'public, max-age=30'}})
   }
   if(path==='/api/feed'){

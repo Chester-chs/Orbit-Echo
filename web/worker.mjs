@@ -1,3 +1,4 @@
+import {syncClaude} from './benefits.mjs';
 import {countingDb} from './query-budget.mjs';
 import {discoverCodexReset} from './codex-alerts.mjs';
 import {readProvider} from './provider-budget.mjs';
@@ -58,7 +59,7 @@ export async function handleRequest(request,env,ctx={},now=Date.now()) {
   let state=await env.RADAR.get(KEY,'json');
   if(!state)return json({error:'First cloud sync pending'},503);
   if(pathname==='/api/feed'&&env.NOTIFY_DB)try{state=await tiboContext(env.NOTIFY_DB,state,now);}catch{/* The client retains previously validated completion evidence during a D1 outage. */}
-  const body=pathname==='/api/feed'?{...publicFeed(state,now),resetConfirmation:state.resetConfirmation||null}:{forecasts:uniqueForecastHistory(state.history||[])};
+  const body=pathname==='/api/feed'?{...publicFeed(state,now),forecast:null,model:null,claudeCards:state.claudeCards||[],resetConfirmation:state.resetConfirmation||null}:{forecasts:uniqueForecastHistory(state.history||[])};
   return request.method==='HEAD'?new Response(null,{headers}):json(body);
  } catch {return json({error:'Data temporarily unavailable'},503);}
 }
@@ -67,8 +68,9 @@ export async function syncPublic(env,{now=Date.now(),collect=collectPublicSource
  const previous=await env.RADAR.get(KEY,'json');
  const backfill=!previous?.backfillComplete;
  const codexRequest=path=>readProvider(env,path,{now,fetcher});
- const snapshot=await collect({now:new Date(now).toISOString(),backfill,codexRequest});
+ const snapshot=await collect({now:new Date(now).toISOString(),backfill,codexRequest,includeForecast:false});
  let state=mergePublic(previous,snapshot,now);
+ if(collect===collectPublicSources)state.forecast=null;
  if(backfill&&['history','timeline'].every(name=>snapshot.sources?.some(s=>s.name===name&&s.status==='ok')))state.backfillComplete=true;
  const candidates=state.records.filter(r=>!['verified','mirror'].includes(r.textStatus)).sort((a,b)=>(Date.parse(a.textCheckedAt)||0)-(Date.parse(b.textCheckedAt)||0)).slice(0,3);
  const enriched=await Promise.all(candidates.map(async r=>{try{return await enrich(r,{now:new Date(now).toISOString()});}catch{return {...r,textCheckedAt:new Date(now).toISOString()};}}));
@@ -111,7 +113,10 @@ export default {
    try{await discoverTiboPosts(env,{now,fetcher});}catch{console.error(JSON.stringify({event:'tweet_discovery_failed'}));}
   }
   let state;try{state=controller.cron==='* * * * *'?await env.RADAR.get(KEY,'json'):await syncPublic(env,{now,fetcher});}catch{console.error(JSON.stringify({event:'public_sync_failed'}));if(env.BARK_VISITORS_ENABLED==='true'&&controller.cron!=='* * * * *')return;state={};}
-  if(env.BARK_VISITORS_ENABLED==='true'&&controller.cron!=='* * * * *')return;
+  if(env.BARK_VISITORS_ENABLED==='true'&&controller.cron!=='* * * * *'){
+   if(env.CLAUDE_GRANTS==='true')try{await syncClaude(env,now,fetcher);}catch{console.warn('Claude promotions unavailable');}
+   return;
+  }
   try{console.log(JSON.stringify({event:'bark_check',...await (env.BARK_VISITORS_ENABLED==='true'?runVisitorBark(env,state||{},{now,send}):runBark(env,state||{}))}));}catch{console.error(JSON.stringify({event:'bark_check_failed'}));}
  },
 };

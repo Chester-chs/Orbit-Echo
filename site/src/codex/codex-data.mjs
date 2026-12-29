@@ -19,25 +19,47 @@ async function readPublic(path, request) {
 // The feed cache contains public records only. Keep a fallback when storage is disabled.
 export function createCodexLoader(request = fetch, storage) {
   let retained
-  return createFeedLoader({
+  const stored = key => {
+    if (retained) return retained
+    try { return JSON.parse(storage?.getItem(key)) } catch { return null }
+  }
+  const cacheKey = 'pulse:feed:' + endpoint + 'feed'
+  const load=createFeedLoader({
     url: endpoint + 'feed',
     request: async path => {
       const data = await readPublic(path, request)
       if (data?.status === 'demo' || data?.demo || !Array.isArray(data?.resets))
         throw new Error('Invalid public feed')
+      // A failed secondary history read must never erase the last chart sample or
+      // override a newer confirmation. Only the primary feed drives the timer.
+      const prev=stored(cacheKey)?.payload
+      if (!Array.isArray(data.observations) && Array.isArray(prev?.observations)) {
+        data.observations=prev.observations
+        data.observationsCheckedAt=prev.observationsCheckedAt
+        data.observationsCached=true
+      }
       return {statusCode: 200, data}
     },
     storage: {
-      get(key) {
-        if (retained) return retained
-        try { return JSON.parse(storage?.getItem(key)) } catch { return null }
-      },
+      get:stored,
       set(key, value) {
         retained = value
         storage?.setItem(key, JSON.stringify(value))
       }
     }
   })
+  return async()=>{
+    const result=await load()
+    const payload=stored(cacheKey)?.payload
+    const claudeCards=Array.isArray(payload?.claudeCards)?payload.claudeCards.filter(c=>
+      /^https:\/\/support\.claude\.com\/en\/articles\/\d+-[a-z0-9-]+$/.test(c?.url)&&Number.isFinite(c.seenAt)).slice(0,12):[]
+    const observations=Array.isArray(payload?.observations)?payload.observations.filter(x=>
+      typeof x?.id==='string'&&/^\d{15,22}$/.test(x.id)&&typeof x.observedAt==='string'&&Date.parse(x.observedAt)<=Date.now()).slice(0,500):[]
+    const checked=Date.parse(payload?.observationsCheckedAt)
+    return {...result,feed:{...result.feed,claudeCards,observations,
+      observationsCheckedAt:Number.isFinite(checked)?new Date(checked).toISOString():null,
+      observationsCached:result.mode==='cached'||!!payload?.observationsCached}}
+  }
 }
 
 export function effectiveMode(snapshot, now = Date.now()) {

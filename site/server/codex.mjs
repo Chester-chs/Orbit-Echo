@@ -48,7 +48,7 @@ export async function codexData(path,fetcher=fetch){
   resets:rows(data.resets,post),posts:rows(data.posts,post),signals:rows(data.signals,post),
   sources:rows(data.sources,r=>pick(r,'name status checkedAt lastSuccessAt')),
   sourceCredits:rows(data.sourceCredits,r=>pick(r,'label url')),
-  forecast:pick(data.forecast,forecastFields),model:pick(data.model,'version published samples comparable cutoff reason'),
+  claudeCards:rows(data.claudeCards,r=>pick(r,'id url seenAt expiresAt')).filter(r=>/^https:\/\/support\.claude\.com\/en\/articles\/\d{6,12}-[a-z0-9-]+$/.test(r.url)&&Number.isFinite(r.seenAt)).slice(0,12),
   resetConfirmation:pick(data.resetConfirmation,'id kind state sourceAt url summary confirmationSource observedAt confirmedAt confirmationUrl')
  }
 }

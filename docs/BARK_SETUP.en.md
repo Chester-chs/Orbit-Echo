@@ -1,43 +1,43 @@
 # Connect Bark on iPhone
 
-**English** | [简体中文](BARK_SETUP.md) · [README](../README.md)
+**English** | [简体中文](BARK_SETUP.md) · [Orbit Echo](../README.md)
 
-Use this route for the simplest setup. No GitHub account or server is needed.
+Bark can notify your iPhone even after you close the page and turn off your computer. You can subscribe to AI updates, Codex resets or both. Each section has its own settings.
 
 ## 1. Prepare Bark
 
-Install Bark using the App Store link in its [official project](https://github.com/Finb/Bark), open it, and allow notifications. In **iPhone Settings → Notifications → Bark**, enable **Lock Screen**.
+Install Bark from the App Store link in the [official Bark project](https://github.com/Finb/Bark). Open it and allow notifications. In **Settings → Notifications → Bark**, enable **Lock Screen**.
 
-Copy your push address from Bark. It looks like `https://api.day.app/YOUR_DEVICE_KEY`; use your real address, not this example. Only the default `api.day.app` service is supported. Keep the address private.
+Copy your push address from Bark. Orbit Echo supports the default `api.day.app` service. Keep the address private and out of screenshots.
 
-## 2. Connect and save
+## 2. Choose what to receive
 
-Open [Codex resets on Orbit Echo](https://orbit-echo.pages.dev/#codex) and select **Alerts** in the top bar. Existing subscriptions keep working. Reconnect in a new browser only to manage settings.
+Open **Alerts** or **Subscribe** as shown below. Paste your address, choose your alerts and language, then select **Connect and save**. New subscriptions skip past announcements.
 
-1. Paste your Bark address.
-2. Choose **Reset news**, **Forecasts**, or both.
-3. Set the forecast threshold (40%–90%) and notification language.
-4. Select **Connect and save** and wait for the connected status.
+### [Codex resets](https://orbit-echo.pages.dev/#codex) → Alerts
 
-The threshold applies only to forecasts. A recognized reset plan and matching completion evidence generate separate alerts; repeated confirmations are deduplicated. Initial connection does not replay old messages.
+| Option | What it does |
+| --- | --- |
+| **Codex resets** | Sends separate updates for a public plan and evidence of completion, including early completion. |
+| **Before a reset** | Pick **10** (default), **15**, **30** or **60 minutes**, or **Off**. A plan announced inside that window doubles as the reminder. Early completion or cancellation stops pending reminders. |
+| **Codex cards** / **Claude cards** | Enable either, both or neither. Both are off by default. These alerts cover public offers of reset credits. Check your usage page for eligibility, credits and expiry. |
+
+To receive only card offers, clear **Codex resets** and select the cards you want. A post covering both a global reset and a Codex card can reach either group of subscribers. Website subscriptions no longer send Codex forecasts.
+
+### [AI updates](https://orbit-echo.pages.dev/) → Subscribe
+
+Select providers and categories. **AI discoveries** covers research across institutions and can be selected on its own. The **Daily brief** and its past editions are web-only.
 
 ## 3. Test the Lock Screen
 
-Select **Send test** once, then close the website and lock your phone. Usually it arrives in about a minute. Confirm that it actually appears; “Accepted by Bark” alone is not proof of delivery. Tests have a 10-minute cooldown.
+Select **Send test** once and lock your iPhone. In the Codex alert panel, open **Recent notifications → Refresh** to see up to five recent records. **Queued** means the test is waiting. **Accepted by Bark** means the service accepted the request. Check your phone to verify delivery.
 
-**After setup, the website and your computer can stay closed.** Your phone must be online and allow notifications. Page notifications are separate and require the page to keep running.
+If the notification is missing, check your connection, Bark permissions, Focus and Scheduled Summary. Allow 10 minutes between tests. Each subscription allows up to 20 send attempts per UTC day, including tests and retries.
 
-## Manage or stop
+## Change or stop alerts
 
-- Change settings here and select **Save settings**.
-- Turn both alert types off and save to pause. Confirm **Unsubscribe from Codex alerts** to stop and remove the address. An in-flight notification may still arrive.
-- In another browser, paste the same address to restore management. This replaces the previous browser's management access.
+- Return to **Alerts** or **Manage** and choose **Save settings**. To pause Codex and card alerts, clear all three checkboxes and save.
+- Unsubscribe and confirm to remove the device address for that section. The other subscription continues. An alert already in transit may still arrive.
+- Changing browsers or clearing site data leaves subscriptions active. Reconnecting with the same address saves the selected settings and transfers control to this browser.
 
-## If nothing arrives
-
-- Check Bark's Lock Screen permission, Focus and Scheduled Summary.
-- Refresh the status on the website; verify the address if the request failed.
-- A successful test does not guarantee new alerts: a new qualifying event is needed.
-- Avoid running both website and GitHub notifications for the same phone.
-
-The shared service currently supports 30 devices, with 20 send attempts per device per UTC day, including tests and retries. If full, use the [personal GitHub notifier](GITHUB_BARK.en.md).
+**Page alerts** check for reset posts only while the page runs. Reloading or closing it stops them. The [personal GitHub notifier](GITHUB_BARK.en.md) runs separately with its own settings. Enabling both Bark routes for the same events can produce duplicates.

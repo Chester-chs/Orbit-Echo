@@ -2,17 +2,40 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-**[AI updates](https://orbit-echo.pages.dev/) · [Codex resets](https://orbit-echo.pages.dev/#codex)**
+[AI updates](https://orbit-echo.pages.dev/) · [Codex resets](https://orbit-echo.pages.dev/#codex) · [Set up Bark on iPhone](docs/BARK_SETUP.en.md)
 
-Orbit Echo brings the Nova Echo release feed and the Codex Echo reset tracker into one bilingual interface. Switch sections in the top bar without losing your filters.
+Follow AI releases and check when a Codex reset is due. Open either page on your phone or computer. No sign-in is required. Use **中 / EN** in the top bar to switch languages.
 
-- **AI updates** covers OpenAI, Claude, DeepSeek and Gemini, significant research and model availability. Search the archive, browse the calendar, reorder providers and save releases in your browser. OpenAI mathematics manuscripts awaiting review are labeled.
-- **Codex resets** shows reset plans, observations and confirmations, a calendar, forecast history, time conversion and searchable Tibo posts. Forecasts are third-party estimates. Public records cannot determine your personal quota.
-- **Public access** works on mobile and desktop without signing in. Both sections manage their own Bark alerts. Existing notifications continue. Reconnect a device on the new site or in a different browser only to manage its settings.
+![Orbit Echo showing the Codex reset clock and calendar on desktop](docs/images/desktop-en.png)
 
-## Run locally
+## When is the next Codex reset?
 
-Use Node.js 24. Run these commands from the repository root.
+Choose your time zone to see a live countdown to the announced time. Reaching zero alone never confirms a reset. With no upcoming plan, the clock counts up from the last recorded reset, observation or confirmation if one is available.
+
+<img src="docs/images/mobile-en.png" alt="Codex reset clock and calendar on a phone" width="280" align="right">
+
+- Select a day in the calendar to see its posts, observed resets and announced times side by side.
+- Open the timeline, charts or heatmap to compare **when a post appeared** with **when a source observed a reset**. Search Tibo’s posts to read the original. [How to read reset times](docs/MINUTE_DISCOVERY.en.md)
+- Under **Alerts**, enable Bark for plans and completions. Pick a reminder **10, 15, 30 or 60 minutes** before the target, or turn it off. Confirmed early completion cancels pending reminders. For offers of reset credits, **Codex cards** and **Claude cards** each have a separate switch. Both are off by default.
+- Bark works with the browser closed. **Accepted by Bark** confirms the request reached the service. Check your phone for delivery. **Page alerts** require the page to keep running.
+
+The site no longer displays or sends Codex forecasts. Check your own account for quota and card eligibility.
+
+<br clear="right">
+
+## What changed in AI?
+
+![Orbit Echo showing the latest AI releases, calendar and tools on desktop](docs/images/ai-en.png)
+
+- Browse articles about OpenAI, Claude, DeepSeek, Gemini and AI research by date or keyword. Save them in this browser, or select **Official source** for the latest details.
+- Open **Daily brief** and pick a date or step through past editions. The brief is web-only. **Subscribe** manages separate Bark alerts for individual updates.
+- Open **Models** to compare dated benchmark snapshots. **Status** links to official service reports. **GitHub** ranks AI repositories created in the last 30 days by total stars.
+
+Select **Share** on an article, brief, reset overview or post to save a PNG. Its QR code opens the corresponding Orbit Echo section.
+
+## Local preview
+
+With Node.js 24, run these commands from the repository root.
 
 ```sh
 npm ci --prefix site
@@ -21,12 +44,6 @@ npm run build --prefix site
 npm run preview --prefix site
 ```
 
-Open [the local preview](http://127.0.0.1:4177). It serves the curated AI archive and reads the public Codex feed. Preview mode does not accept Bark addresses. The production publisher and its credentials are separate from this repository.
+[Open the preview](http://127.0.0.1:4177). It uses the bundled AI archive and public Codex data. Bark registration is disabled. [Development notes](site/README.md)
 
-## Project map
-
-- [Combined website](site/README.md) includes the Vue interface, read-only Codex routes, the AI feed and subscription service.
-- [Original Codex modules](src/lib/) implement reset interpretation, time zones and source normalization. The original client, collector and tests are retained. Run `npm ci`, `npm test` and `npm run build` for that project.
-- [Codex tracking](docs/MINUTE_DISCOVERY.en.md) · [Bark setup](docs/BARK_SETUP.en.md) · [Optional GitHub notifier](docs/GITHUB_BARK.en.md)
-
-Independent project. Sources include [codex-reset.com](https://codex-reset.com/) and [AIPlanWatch](https://codex-reset.aiplanwatch.com/). All provider names and marks are used for identification. [License](LICENSE).
+Orbit Echo is an independent project. Public sources can lag or miss events. [MIT license](LICENSE).

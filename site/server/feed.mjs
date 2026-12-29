@@ -1,4 +1,5 @@
 import {archive} from '../src/archive.mjs'
+import {releaseLabel} from '../src/highlights.mjs'
 import {enqueueBark,initBark} from './bark.mjs'
 import {isGeminiSource} from '../monitor/gemini-source.mjs'
 import {instituteFor} from '../monitor/research-sources.mjs'
@@ -67,7 +68,7 @@ export function pulse(storage, partial){
 export function readFeed({sql}){
  const state=sql.exec('SELECT ts,partial FROM pulse WHERE id=1').toArray()[0]
  const live=sql.exec('SELECT content FROM releases ORDER BY created DESC LIMIT 350').toArray().map(r=>JSON.parse(r.content))
- const items=[...live,...archive].sort((a,b)=>b.date.localeCompare(a.date))
+ const items=[...live,...archive].map(releaseLabel).sort((a,b)=>b.date.localeCompare(a.date))
  return {items,checkedAt:state?new Date(state.ts).toISOString():null,partial:!!state?.partial}
 }
 export async function publish(storage,input){
