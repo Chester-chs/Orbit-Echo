@@ -125,7 +125,24 @@ try{
   }
    await click('#area-codex')
    await shot('codex-'+width)
-   if(width===320)await openShare('.cx-overview .orbit-share','mobile')
+   if(width===320){
+     const days=page.locator('.cx-panel .calendar .dates button.day')
+     const labels=await days.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')))
+     assert.ok(labels.length>=28)
+     for(const label of labels){
+       const [,count,noun]=label.match(/· (\d+) (posts?)\b/)||[]
+       assert.equal(noun,count==='1'?'post':'posts',label)
+     }
+     const single=labels.findIndex(label=>label.includes('· 1 post'))
+     if(single>=0){
+       await days.nth(single).click()
+       const intro=page.locator('.cx-panel dialog[open] .intro')
+       await intro.waitFor()
+       assert.match(await intro.innerText(),/· 1 post$/)
+       await page.keyboard.press('Escape')
+     }
+     await openShare('.cx-overview .orbit-share','mobile')
+   }
    await click('#rh-tab-heatmap')
    await page.locator('.rh-options').scrollIntoViewIfNeeded()
    await shot('heat-'+width)

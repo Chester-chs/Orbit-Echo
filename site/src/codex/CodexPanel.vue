@@ -134,6 +134,8 @@ const eventLabel = event => ({published:t('公告发布','Post published'),obser
   actual:t('实际生效','Took effect'),planned:deadline.value?t('计划截止','Planned deadline'):t('计划时间','Planned time')})[event.kind]
 const readingCount = key => observations.value[key]?.length||0
 const readingLabel = n => t(n+' 次实测',n+(n===1?' observation':' observations'))
+const postCountEn = n => n+(n===1?' post':' posts')
+const announcementCount = n => t(n+' 条公告',postCountEn(n))
 let calendarTouched = false
 watch([latestDay, latestReading, planDay, zone], () => {
   const recent=[latestReading.value,latestDay.value].filter(Boolean).sort().at(-1)
@@ -371,7 +373,7 @@ onUnmounted(() => {
         <template v-for="(day,i) in calendar.cells" :key="day?.key||i">
           <button v-if="day" class="day" :class="{today:day.today,chosen:selected===day.key,marked:day.records.length||day.planned||readingCount(day.key)||effective.has(day.key)}"
             :aria-pressed="selected===day.key" :aria-current="day.today?'date':undefined"
-            :aria-label="day.key+' · '+day.records.length+t(' 条公告',' posts')+(readingCount(day.key)?' · '+readingLabel(readingCount(day.key)):'')+(effective.has(day.key)?' · '+t('实际生效','Took effect'):'')+(day.planned?' · '+c('plannedReset'):'')"
+            :aria-label="day.key+' · '+announcementCount(day.records.length)+(readingCount(day.key)?' · '+readingLabel(readingCount(day.key)):'')+(effective.has(day.key)?' · '+t('实际生效','Took effect'):'')+(day.planned?' · '+c('plannedReset'):'')"
             @click="inspectDay(day.key)">
             <b>{{day.day}}</b><span class="dots"><i v-for="kind in day.types" :key="kind" :class="'cx-'+kind"></i><i v-if="readingCount(day.key)" class="cx-observed"></i><i v-if="effective.has(day.key)" class="cx-effective"></i><i v-if="day.planned" class="cx-planned"></i></span>
           </button>
@@ -414,7 +416,7 @@ onUnmounted(() => {
           </div>
         </div>
         <p>{{t('按公告发布日期统计，个人额度以账号为准。','Counted by publication date. Check your account for quota.')}}</p>
-        <p v-if="overview.mixed">{{t(overview.mixed+' 条同时涉及两类重置。',overview.mixed+' posts cover both types.')}}</p>
+        <p v-if="overview.mixed">{{t(overview.mixed+' 条同时涉及两类重置。',overview.mixed===1?'1 post covers both types.':overview.mixed+' posts cover both types.')}}</p>
       </article>
       <article>
         <div class="cx-title">
@@ -446,7 +448,7 @@ onUnmounted(() => {
     <div class="stream card">
       <div class="brands">
         <button v-for="[id,title] in filters" :key="id" :aria-pressed="filter===id" @click="filter=id">{{title}}</button>
-        <span class="result-count">{{t('共 '+filtered.length+' 条',filtered.length+' posts')}}</span>
+        <span class="result-count">{{t('共 '+filtered.length+' 条',postCountEn(filtered.length))}}</span>
         <Surface kind="selection" :revision="filter+lang"/>
       </div>
       <article v-for="row in filtered.slice(0,limit)" :key="row.id" class="news-row">
@@ -495,7 +497,7 @@ onUnmounted(() => {
         <div class="detail-actions"><Share section="codex" :title="label(detail)" :label="'Tibo · '+stamp(detail.postedAt)+' · '+zonename" :text="displayText(detail,lang)" :url="detail.url"/><a class="primary" :href="detail.url" target="_blank" rel="noopener noreferrer">{{t('在 X 查看原文','Open on X')}}<ExternalLink :size="15"/></a></div>
       </template>
       <template v-else-if="modal==='day'">
-        <p class="intro">{{zonename}} · {{readingLabel(dayReadings.length)}} · {{dayRecords.length}}{{t(' 条公告',' posts')}}</p>
+        <p class="intro">{{zonename}} · {{readingLabel(dayReadings.length)}} · {{announcementCount(dayRecords.length)}}</p>
         <article v-for="event in events" :key="event.kind+event.id+event.at" class="cx-entry cx-event" :class="'cx-event-'+event.kind">
           <h3><i aria-hidden="true"></i><time :datetime="new Date(event.at).toISOString()">{{clock(event.at)}}</time>{{eventLabel(event)}}<span v-if="event.kind==='published'" class="tag" :class="tag(event.record)">{{label(event.record)}}</span></h3>
           <p v-if="event.kind==='observed'">{{t('codex-reset.com 观测到全局重置。个人账号恢复时间可能不同。','codex-reset.com observed a global reset. Your account may update at a different time.')}}</p>
