@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {normalizeFeed} from '../../src/lib/domain.mjs'
 import {collectPosts} from '../src/codex/codex-data.mjs'
-import {resetHistory} from '../src/codex/history.mjs'
-import {displayPlan, resetClock, resolveResetTimeline, targetKind} from '../src/codex/reset-clock.mjs'
+import {dayEvents, resetHistory} from '../src/codex/history.mjs'
+import {contextualCountdown} from '../../src/lib/reset-context.mjs'
+import {displayEstimate, displayPlan, resetClock, resolveResetTimeline, targetKind} from '../src/codex/reset-clock.mjs'
 
 const start = Date.parse('2026-12-28T00:00:00Z')
 const minute = 60000, hour = minute * 60
@@ -159,4 +160,70 @@ test('Pacific calendar windows track both DST transitions',()=>{
     const {day}=resolveResetTimeline([row],[],null,Date.parse(postedAt))
     assert.equal(day.end-day.start,length*hour)
   }
+})
+
+// Public posts from 26 December 2026, as the website receives them.
+const dec=(id,original,postedAt,fields={})=>make(id,original,0,{postedAt,category:'post',resetType:'unknown',visibilityOnly:true,
+  textSource:'https://codex-reset.com/api/feed',...fields})
+const plan4pm=dec('2136595292728484104','Mostly propagated. Second reset landing tomorrow by 4pm PST. Enjoy the holidays.','2026-12-25T22:49:48Z',{visibilityOnly:false})
+const replies=[dec('2136951193494839677','@javpixel_art You have 10 mins','2026-12-26T22:24:01Z',{isReply:true}),
+  dec('2136950577896870018','Give it 15 mins, should be all set','2026-12-26T22:21:35Z',{isReply:true}),
+  dec('2136950463580999714','It is time','2026-12-26T22:21:07Z')]
+const previous={...proof(plan4pm,0),id:'2136547000000000000',url:'https://x.com/thsottiaux/status/2136547000000000000',
+  sourceAt:'2026-12-25T22:49:12Z',observedAt:'2026-12-25T22:49:12Z'}
+function snapshot(posts,when,confirmation=null){
+  const now=Date.parse(when),feed=normalizeFeed({status:'live',resets:posts.filter(p=>!p.visibilityOnly),posts,resetConfirmation:confirmation},now)
+  const state=resolveResetTimeline(collectPosts(feed),feed.records,feed.resetConfirmation,now,resetHistory(feed,now))
+  return {now,feed,...state,shown:displayEstimate(state.estimate,now)||displayPlan(state.plan,now)}
+}
+
+test('credible replies replace the deadline countdown and match the reminder exactly',()=>{
+  const before=snapshot([plan4pm],'2026-12-26T22:25:36Z',previous)
+  assert.equal(before.shown.scheduledAt,'2026-12-27T00:00:00.000Z')
+  assert.equal(targetKind(before.shown),'deadline')
+  const after=snapshot([...replies,plan4pm],'2026-12-26T22:25:36Z',previous)
+  assert.equal(after.shown.scheduledAt,'2026-12-26T22:34:01.000Z')
+  assert.equal(targetKind(after.shown),'reply')
+  assert.deepEqual(resetClock(after.shown,after.latest,after.now),{mode:'countdown',days:0,time:'00:08:25'})
+  // The announced plan and the last measurement remain available for checking.
+  assert.equal(after.plan.scheduledAt,'2026-12-27T00:00:00.000Z')
+  assert.equal(after.plan.phase,'scheduled')
+  assert.equal(after.latest.at,Date.parse(previous.observedAt))
+  const backend=contextualCountdown([plan4pm,...replies],after.plan,previous,after.now)
+  assert.equal(backend.scheduledAt,after.shown.scheduledAt)
+  assert.equal(backend.record.id,after.shown.record.id)
+  const input={zone:'Asia/Shanghai',plan:after.shown,original:after.plan}
+  assert.deepEqual(dayEvents('2026-12-27',input).map(e=>[e.kind,e.target]),[['estimated','reply'],['planned','deadline']])
+  assert.deepEqual(dayEvents('2026-12-26',{...input,zone:'UTC'}).map(e=>e.kind),['estimated'])
+})
+
+test('an estimate that reaches zero returns to the original plan without a completion',()=>{
+  const state=snapshot([...replies,plan4pm],'2026-12-26T22:34:01Z',previous)
+  assert.equal(displayEstimate(state.estimate,state.now),null)
+  assert.equal(state.shown.phase,'scheduled')
+  assert.equal(state.shown.completedAt,null)
+  assert.equal(resetClock(state.shown,state.latest,state.now).time,'01:25:59')
+  assert.equal(displayEstimate(state.estimate,state.now-1000).remainingMs,1000)
+})
+
+test('a measurement stops every countdown, even when it names one of the replies',()=>{
+  for(const row of [plan4pm,replies[2],replies[0]]){
+    const done={...proof(row,0),sourceAt:'2026-12-26T22:33:59Z',observedAt:'2026-12-26T22:33:59Z'}
+    const state=snapshot([...replies,plan4pm],'2026-12-26T22:34:00Z',done)
+    assert.equal(state.estimate,null,row.id)
+    assert.equal(state.shown.phase,'observed',row.id)
+    assert.equal(state.shown.completedAt,Date.parse(done.observedAt),row.id)
+    assert.deepEqual(resetClock(state.shown,state.latest,state.now),{mode:'elapsed',days:0,time:'00:00:01'},row.id)
+  }
+})
+
+test('a date-only preview becomes a countdown only after a credible reply',()=>{
+  const day=dec('2138509638547222619','Tomorrow = Reset','2026-12-31T05:36:44Z',{visibilityOnly:false,isReply:true,replyingTo:'Cowsep'})
+  const cue=dec('2138700000000000001','It is time','2026-12-31T23:50:00Z'),reply=dec('2138700000000000002','@b You have 15 mins','2026-12-31T23:52:00Z')
+  assert.equal(snapshot([reply,day],'2026-12-31T23:53:00Z').shown,null)
+  const state=snapshot([reply,cue,day],'2026-12-31T23:53:00Z')
+  assert.equal(state.shown.scheduledAt,'2027-01-01T00:07:00.000Z')
+  assert.equal(state.estimate.source,'day')
+  assert.equal(state.day.record.id,day.id)
+  assert.equal(snapshot([reply,cue],'2026-12-31T23:53:00Z').shown,null)
 })

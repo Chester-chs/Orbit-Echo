@@ -52,6 +52,7 @@
 }
 .cx-clock-state i { background:#98ccff; border-radius:50%; width:6px; height:6px; margin:0 5px 0 3px; box-shadow:0 0 0 3px #75bfff21 }
 .cx-clock[data-state=countdown] .hero-meta span { color:#a1f5ea }
+.cx-clock .cx-clock-estimate i { background:#94efea; box-shadow:0 0 0 3px #94efea21 }
 .cx-panel .cx-clock .cx-clock-note { font-size:13px; color:#def5fb }
 .cx-clock .hero-more { margin-top:24px }
 @media(max-width:960px) {
@@ -83,7 +84,8 @@
 .cx-panel .cx-event h3 i { width:8px; height:8px; border-radius:50%; background:#17b18c }
 .cx-panel .cx-event-observed h3 i { background:#3b69f3; border-radius:2px; transform:rotate(45deg) }
 .cx-panel .cx-event-actual h3 i { background:#c2489b }
-.cx-panel .cx-event-planned h3 i { background:none; border:1px dashed #8d60ed }
+.cx-panel :is(.cx-event-planned,.cx-event-estimated) h3 i { background:none; border:1px dashed #8d60ed }
+.cx-panel .cx-event-estimated h3 i { border-color:#17b18c }
 .cx-panel .cx-event blockquote { margin:12px 0 0; padding:2px 0 2px 13px; border-left:2px solid var(--cx-line); color:var(--cx-copy); font-size:13px; line-height:1.7; overflow-wrap:anywhere; white-space:pre-line }
 .cx-panel .cx-event .cx-tools { gap:8px 20px }
 .cx-panel :is(.dots,.legend) .cx-effective { background:#c2489b }

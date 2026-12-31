@@ -1,9 +1,10 @@
 import {countingDb} from './query-budget.mjs';
 import {validAlertAt,KIND_ORDER} from './codex-alerts.mjs';
 import {parseBarkKey,digest,sendBark,barkSettings,ready} from './bark.mjs';
-import {allowed,cardFlags,cardName,codexOptIn,due,isCard,noticeScope,options,parseOptions,preferenceStatement,sameTarget,scheduleExtras} from './benefits.mjs';
+import {allowed,cardFlags,cardName,codexOptIn,due,finalNotice,isCard,noticeScope,options,parseOptions,preferenceStatement,roundKey,sameTarget,scheduleExtras} from './benefits.mjs';
 import {annotateResetPlan,isCurrentPlanNotice,resetNoticeKey,getResetPlanState,completionPlanId} from '../src/lib/reset-plan.mjs';
 import {tiboContext} from './tibo-alerts.mjs';
+import {contextualCountdown,settlePlan} from '../src/lib/reset-context.mjs';
 
 const BASE='/api/bark/subscription',LOCK='visitor-dispatch:v1',LEASE=180000,DAY=86400000;
 const ORIGINS=new Set(['https://orbit-echo.pages.dev','https://echo-radar.pages.dev','http://127.0.0.1:4174','http://127.0.0.1:5173','http://127.0.0.1:5174']);
@@ -164,6 +165,13 @@ function separatePlans(state){
  const resetConfirmation=cardIds.has(state.resetConfirmation?.id)?null:state.resetConfirmation;
  return {...state,globalRecords,cardRecords,cardIds,resetConfirmation};
 }
+// Resolve the plan and the estimate from Tibo's replies once per run, from the same evidence.
+function currentRound(state,now){
+ const plan=settlePlan(getResetPlanState(state.globalRecords,now,state.resetConfirmation),state.globalRecords,state.resetConfirmation,now);
+ state.countdown=contextualCountdown(state.globalRecords,plan,state.resetConfirmation,now);
+ state.closedPlan=['observed','completed'].includes(plan?.phase)?plan.record.id:null;
+ return plan;
+}
 export async function runVisitorBark(env,state,{now=Date.now,send=sendBark}={}){
  if(!configured(env)||env.BARK_ENABLED!=='true')return {state:'disabled'};
  env={...env,NOTIFY_DB:countingDb(env.NOTIFY_DB)};
@@ -175,9 +183,9 @@ export async function runVisitorBark(env,state,{now=Date.now,send=sendBark}={}){
  let attempted=0,candidates=0;const served=[];
  const fence='EXISTS(SELECT 1 FROM bark_control WHERE id=? AND lease_token=? AND lease_until>?)';
  try{
-  const plan=getResetPlanState(state.globalRecords,n,state.resetConfirmation);
+  const plan=currentRound(state,n);
   // Maintenance gets its own minute so collection, cleanup and dispatch never share a Free-plan budget.
-  if(new Date(n).getUTCMinutes()===37&&!(plan?.phase==='scheduled'&&plan.remainingMs<=3600000)&&!await db.prepare("SELECT 1 AS urgent FROM bark_events WHERE kind='alert' AND state IN('pending','retry') AND available<=? LIMIT 1").bind(n).first()){
+  if(new Date(n).getUTCMinutes()===37&&!state.countdown&&!(plan?.phase==='scheduled'&&plan.remainingMs<=3600000)&&!await db.prepare("SELECT 1 AS urgent FROM bark_events WHERE kind='alert' AND state IN('pending','retry') AND available<=? LIMIT 1").bind(n).first()){
    await db.prepare('DELETE FROM bark_rates WHERE expires<?').bind(n).run();
    await db.prepare("DELETE FROM bark_meta WHERE name GLOB 'tibo-posts:seen:*' AND CAST(value AS INTEGER)<?").bind(n-30*DAY).run();
    await db.prepare("DELETE FROM bark_events WHERE updated<? AND state NOT IN('pending','retry','sending')").bind(n-30*DAY).run();
@@ -198,12 +206,12 @@ export async function runVisitorBark(env,state,{now=Date.now,send=sendBark}={}){
    const active=[plan,getResetPlanState(state.cardRecords,n)].filter(p=>p?.phase==='scheduled').map(p=>[p.record.id,p.scheduledAt]);
    await db.prepare(`UPDATE bark_events SET state='cancelled',code='superseded_or_cancelled',updated=? WHERE state IN('pending','retry') AND (json_extract(payload,'$.category')='schedule' OR json_extract(payload,'$.tweetClass')='plan') AND NOT EXISTS(SELECT 1 FROM json_each(?) p WHERE json_extract(payload,'$.id')=json_extract(p.value,'$[0]') AND json_extract(payload,'$.scheduledAt')=json_extract(p.value,'$[1]'))`).bind(n,JSON.stringify(active)).run();
   }
-  if(fresh||state.claudeCards?.length)await scheduleExtras(db,state,fresh?plan:null,n);
+  if(fresh||state.countdown||state.claudeCards?.length)await scheduleExtras(db,state,fresh?plan:null,n);
   if(env.BARK_QUEUE)return {state:fresh?'checked':'source_stale',...await enqueuePendingBark(env,n)};
   const day=iso(n).slice(0,10);
   const rows=(await db.prepare(`WITH ranked AS(SELECT e.*,s.device_cipher,s.token_hash,s.revision,${cardFlags} AS cardOptions,s.reset_alerts,s.forecast_alerts,s.threshold,s.language,s.last_served,ROW_NUMBER() OVER(PARTITION BY e.recipient ORDER BY CASE e.kind WHEN 'test' THEN 0 WHEN 'alert' THEN 1 WHEN 'reminder' THEN 1 WHEN 'reset' THEN 2 ELSE 3 END,e.created) AS rank
    FROM bark_events e JOIN bark_subscriptions s ON s.device_hash=e.recipient WHERE e.state IN('pending','retry') AND e.available<=? AND COALESCE((SELECT attempts FROM bark_daily WHERE recipient=e.recipient AND day=?),0)<20)
-   SELECT * FROM ranked WHERE rank=1 ORDER BY CASE kind WHEN 'test' THEN 0 WHEN 'alert' THEN 1 WHEN 'reset' THEN 2 ELSE 3 END,last_served,created,recipient LIMIT 20`).bind(n,day).all()).results;
+   SELECT * FROM ranked WHERE rank=1 ORDER BY ${KIND_ORDER},last_served,created,recipient LIMIT 20`).bind(n,day).all()).results;
   const eligible=(r,time)=>queueEligible(r,state,time,plan);
   for(const r of rows)r.event=JSON.parse(r.payload);
   const invalid=rows.filter(r=>!eligible(r,clock())).map(r=>({id:r.recipient,key:r.event_key,attempts:r.attempts}));
@@ -270,25 +278,38 @@ const sameSubject=alias=>`(json_extract(a.payload,'$.id')=json_extract(${alias}.
 // post. A known announcement without completion evidence must not block the
 // later measured reset for that same post.
 const priorCompletion=alias=>`(json_extract(a.payload,'$.completionNotice')=1 OR (json_extract(a.payload,'$.id')=json_extract(${alias}.payload,'$.id') AND (json_extract(a.payload,'$.resetAt') IS NOT NULL OR json_extract(a.payload,'$.announcementOnly') IS NOT 1 AND json_extract(a.payload,'$.original') IS NULL)))`;
+// Two measurements half an hour apart are two resets, unless both name the same plan.
+const roundOf=alias=>`COALESCE(json_extract(${alias}.payload,'$.resetPlanId'),json_extract(${alias}.payload,'$.id'))`;
+const separateReadings=alias=>`COALESCE(${roundOf('a')}!=${roundOf(alias)} AND ABS(julianday(json_extract(a.payload,'$.observedAt'))-julianday(json_extract(${alias}.payload,'$.observedAt')))*1440>30,0)`;
 const completionEvent="((e.kind='alert' AND json_extract(e.payload,'$.state')='confirmed') OR (e.kind='reset' AND json_extract(e.payload,'$.completionNotice')=1))";
-const completionCoveredSQL=`${completionEvent} AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=e.recipient AND a.event_key!=e.event_key AND a.state IN('sent','unknown') AND (COALESCE(json_extract(a.payload,'$.resetPlanId'),json_extract(a.payload,'$.id'))=COALESCE(json_extract(e.payload,'$.resetPlanId'),json_extract(e.payload,'$.id')) OR (a.updated>? AND (json_extract(a.payload,'$.resetPlanId') IS NULL OR json_extract(e.payload,'$.resetPlanId') IS NULL))) AND ((a.kind='alert' AND json_extract(a.payload,'$.state')='confirmed') OR (a.kind='reset' AND json_extract(a.payload,'$.category')!='schedule' AND ${priorCompletion('e')})) AND ${sameSubject('e')})`;
+const completionCoveredSQL=`${completionEvent} AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=e.recipient AND a.event_key!=e.event_key AND a.state IN('sent','unknown') AND (COALESCE(json_extract(a.payload,'$.resetPlanId'),json_extract(a.payload,'$.id'))=COALESCE(json_extract(e.payload,'$.resetPlanId'),json_extract(e.payload,'$.id')) OR (a.updated>? AND (json_extract(a.payload,'$.resetPlanId') IS NULL OR json_extract(e.payload,'$.resetPlanId') IS NULL))) AND ((a.kind='alert' AND json_extract(a.payload,'$.state')='confirmed') OR (a.kind='reset' AND json_extract(a.payload,'$.category')!='schedule' AND ${priorCompletion('e')})) AND ${sameSubject('e')} AND NOT ${separateReadings('e')})`;
 // Parser corrections must not re-alert an unchanged source post under a new UTC key.
 // New events compare full-text digests; legacy truncated payloads conservatively match their shared prefix.
 const editedPlanSQL=`(json_extract(e.payload,'$.category')='schedule' OR json_extract(e.payload,'$.tweetClass')='plan') AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=e.recipient AND a.event_key!=e.event_key AND a.state IN('sent','sending','unknown') AND (json_extract(a.payload,'$.category')='schedule' OR json_extract(a.payload,'$.tweetClass')='plan') AND json_extract(a.payload,'$.id')=json_extract(e.payload,'$.id') AND LENGTH(json_extract(a.payload,'$.original'))>0 AND CASE WHEN json_extract(a.payload,'$.sourceTextDigest') IS NOT NULL AND json_extract(e.payload,'$.sourceTextDigest') IS NOT NULL THEN json_extract(a.payload,'$.sourceTextDigest')=json_extract(e.payload,'$.sourceTextDigest') ELSE substr(json_extract(a.payload,'$.original'),1,MIN(length(json_extract(a.payload,'$.original')),length(json_extract(e.payload,'$.original'))))=substr(json_extract(e.payload,'$.original'),1,MIN(length(json_extract(a.payload,'$.original')),length(json_extract(e.payload,'$.original')))) END)`;
 // A later post that only counts down to an already delivered target adds nothing. A moved
 // target, or one that also brings a reset card, is new information and still goes out.
-const repeatedPlanSQL=`(json_extract(e.payload,'$.category')='schedule' OR json_extract(e.payload,'$.tweetClass')='plan') AND NOT ${cardNotice('e')} AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=e.recipient AND a.event_key!=e.event_key AND a.state IN('sent','sending','unknown') AND (a.kind='reminder' OR json_extract(a.payload,'$.category')='schedule' OR json_extract(a.payload,'$.tweetClass')='plan') AND json_extract(a.payload,'$.id')!=json_extract(e.payload,'$.id') AND COALESCE(json_extract(a.payload,'$.noticeScope'),json_extract(a.payload,'$.scope'),json_extract(a.payload,'$.resetType'),'')!='banked' AND ${sameTarget("json_extract(a.payload,'$.scheduledAt')","json_extract(e.payload,'$.scheduledAt')")})`;
+// "10 minutes" and then "5 more minutes" are one approaching reset, so the first notice covers both.
+const minutesPlan=`(julianday(json_extract(e.payload,'$.scheduledAt'))-julianday(COALESCE(json_extract(e.payload,'$.postedAt'),json_extract(e.payload,'$.sourceAt'))))*1440<=31`;
+const repeatedPlanSQL=`(json_extract(e.payload,'$.category')='schedule' OR json_extract(e.payload,'$.tweetClass')='plan') AND NOT ${cardNotice('e')} AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=e.recipient AND a.event_key!=e.event_key AND a.state IN('sent','sending','unknown') AND (a.kind='reminder' OR json_extract(a.payload,'$.category')='schedule' OR json_extract(a.payload,'$.tweetClass')='plan') AND json_extract(a.payload,'$.id')!=json_extract(e.payload,'$.id') AND COALESCE(json_extract(a.payload,'$.noticeScope'),json_extract(a.payload,'$.scope'),json_extract(a.payload,'$.resetType'),'')!='banked' AND (${sameTarget("json_extract(a.payload,'$.scheduledAt')","json_extract(e.payload,'$.scheduledAt')")} OR (${minutesPlan} AND a.updated>=e.created-3600000 AND ${finalNotice('a',"json_extract(e.payload,'$.scheduledAt')")})))`;
 const planCoveredSQL=`(${editedPlanSQL}) OR (${repeatedPlanSQL})`;
 const coveredSQL=`e.kind='reset' AND json_extract(e.payload,'$.category')!='schedule' AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=e.recipient AND a.kind='alert' AND (json_extract(a.payload,'$.resetPlanId') IS NULL OR json_extract(e.payload,'$.resetPlanId') IS NULL OR json_extract(a.payload,'$.resetPlanId')=json_extract(e.payload,'$.resetPlanId')) AND a.state='sent' AND json_extract(a.payload,'$.state')='confirmed' AND ((CAST(COALESCE((SELECT value FROM bark_meta WHERE name='codex-reset:last-ok'),'0') AS INTEGER)>? AND a.updated>? AND (json_extract(a.payload,'$.id')=json_extract(e.payload,'$.id') OR (a.updated>? AND ABS(julianday(json_extract(a.payload,'$.sourceAt'))-julianday(json_extract(e.payload,'$.postedAt')))*86400000<21600000) OR (json_extract(e.payload,'$.resetAt') IS NOT NULL AND (json_extract(a.payload,'$.observedAt')=json_extract(e.payload,'$.resetAt') OR json_extract(a.payload,'$.confirmedAt')=json_extract(e.payload,'$.resetAt'))))) OR (json_extract(a.payload,'$.tweetClass')='completed' AND a.updated>? AND ABS(julianday(json_extract(a.payload,'$.sourceAt'))-julianday(json_extract(e.payload,'$.postedAt')))*86400000<21600000)) AND ${sameSubject('e')})`;
 const awaitingSQL=coveredSQL.replace("a.state='sent'","a.state IN('pending','retry','sending')");
 // A correlated claim prevents two Queue consumers from simultaneously sending completion alerts.
-const completionClaim=`NOT (((bark_events.kind='alert' AND json_extract(bark_events.payload,'$.state')='confirmed') OR (bark_events.kind='reset' AND COALESCE(json_extract(bark_events.payload,'$.completionNotice'),0)=1)) AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=bark_events.recipient AND a.event_key!=bark_events.event_key AND ((a.kind='alert' AND json_extract(a.payload,'$.state')='confirmed') OR (a.kind='reset' AND json_extract(a.payload,'$.category')!='schedule' AND ${priorCompletion('bark_events')})) AND a.state IN('sending','sent','unknown') AND (COALESCE(json_extract(a.payload,'$.resetPlanId'),json_extract(a.payload,'$.id'))=COALESCE(json_extract(bark_events.payload,'$.resetPlanId'),json_extract(bark_events.payload,'$.id')) OR (a.updated>? AND (json_extract(a.payload,'$.resetPlanId') IS NULL OR json_extract(bark_events.payload,'$.resetPlanId') IS NULL))) AND ${sameSubject('bark_events')}))`;
+const completionClaim=`NOT (((bark_events.kind='alert' AND json_extract(bark_events.payload,'$.state')='confirmed') OR (bark_events.kind='reset' AND COALESCE(json_extract(bark_events.payload,'$.completionNotice'),0)=1)) AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=bark_events.recipient AND a.event_key!=bark_events.event_key AND ((a.kind='alert' AND json_extract(a.payload,'$.state')='confirmed') OR (a.kind='reset' AND json_extract(a.payload,'$.category')!='schedule' AND ${priorCompletion('bark_events')})) AND a.state IN('sending','sent','unknown') AND (COALESCE(json_extract(a.payload,'$.resetPlanId'),json_extract(a.payload,'$.id'))=COALESCE(json_extract(bark_events.payload,'$.resetPlanId'),json_extract(bark_events.payload,'$.id')) OR (a.updated>? AND (json_extract(a.payload,'$.resetPlanId') IS NULL OR json_extract(bark_events.payload,'$.resetPlanId') IS NULL))) AND ${sameSubject('bark_events')} AND NOT ${separateReadings('bark_events')}))`;
 function currentNotice(event,state,now){
- return isCard(event)?isCurrentPlanNotice(event,state.cardRecords,now):isCurrentPlanNotice(event,state.globalRecords,now,state.resetConfirmation);
+ return isCard(event)?isCurrentPlanNotice(event,state.cardRecords,now):event.id!==state.closedPlan&&isCurrentPlanNotice(event,state.globalRecords,now,state.resetConfirmation);
 }
 function alertEligible(event,state,now,baseline=0){return validAlertAt(event,now,baseline)&&(event.tweetClass!=='plan'||currentNotice({...event,category:'schedule'},state,now));}
 function queueEligible(row,state,now,plan){
- if(row.kind==='reminder')return ready(state,now)&&due(row,plan,now);
+ if(row.kind==='reminder'){
+  if(row.event.contextual){
+   const hint=state.countdown;
+   return !!row.reset_alerts && (parseOptions(row.cardOptions).leadMinutes??10)>0 &&
+    !!hint && roundKey(hint)===row.event_key && hint.record.id===row.event.id &&
+    hint.scheduledAt===row.event.scheduledAt && Date.parse(hint.scheduledAt)>now;
+  }
+  return ready(state,now)&&due(row,plan,now);
+ }
  if(row.kind==='card')return allowed(row,now);
  if(row.kind==='test')return now-row.created<900000;
  // A provider may attach a generic global confirmation to a banked-only post.
@@ -302,7 +323,7 @@ export async function consumeBarkBatch(batch,env,{now=Date.now,send=sendBark}={}
  const summary={event:'bark_queue_batch',size:batch.messages.length,sent:0,retried:0,skipped:0,d1Queries:0};
  let state={};try{state=await env.RADAR?.get('public-v1','json')||{};}catch{}
  state=separatePlans(await tiboContext(db,state,clock()));
- const plan=getResetPlanState(state.globalRecords,clock(),state.resetConfirmation);
+ const plan=currentRound(state,clock());
  for(const message of batch.messages){
   if(!db.queryBudget.reserve(9)){message.retry({delaySeconds:0});summary.retried++;continue;}
   const n=clock(),body=message.body;
@@ -313,11 +334,12 @@ export async function consumeBarkBatch(batch,env,{now=Date.now,send=sendBark}={}
    if(row.state==='sending'&&n-row.updated<=120000){message.retry({delaySeconds:120});summary.retried++;continue;}
    row.event=JSON.parse(row.payload);
    const finish=async(state,code,available=n)=>db.prepare('UPDATE bark_events SET state=?,code=?,available=?,updated=? WHERE recipient=? AND event_key=? AND state=? AND attempts=? AND updated=?').bind(state,code,available,clock(),row.recipient,row.event_key,row.state,row.attempts,row.updated).run();
+   const isCompletion=row.kind==='alert'&&row.event.state==='confirmed'||row.kind==='reset'&&row.event.completionNotice;
+   const retryUncertain=!isCompletion&&!row.event.contextual&&env.BARK_RESEND_UNCERTAIN!=='false';
+   // Settle an uncertain delivery first. A cancelled row could be revived and sent twice.
+   if(row.state==='sending'&&!retryUncertain){await finish('unknown','interrupted');message.ack();summary.skipped++;continue;}
    if(row.covered||row.completion_covered||row.plan_covered||!queueEligible(row,state,n,plan)||env.BARK_ENABLED!=='true'||!configured(env)){await finish('cancelled',row.completion_covered||row.plan_covered?'covered_by_earlier_alert':row.covered?'covered_by_codex_reset':'disabled_or_expired');message.ack();summary.skipped++;continue;}
    if(row.awaiting){message.retry({delaySeconds:60});summary.retried++;continue;}
-   const isCompletion=row.kind==='alert'&&row.event.state==='confirmed'||row.kind==='reset'&&row.event.completionNotice;
-   const retryUncertain=!isCompletion&&env.BARK_RESEND_UNCERTAIN!=='false';
-   if(row.state==='sending'&&!retryUncertain){await finish('unknown','interrupted');message.ack();summary.skipped++;continue;}
    if(row.attempts>=3){await finish('failed','attempts_exhausted');message.ack();summary.skipped++;continue;}
    if(row.available>n){message.retry({delaySeconds:Math.min(86400,Math.ceil((row.available-n)/1000))});summary.retried++;continue;}
    const claimAt=clock(),attempts=row.attempts+1;

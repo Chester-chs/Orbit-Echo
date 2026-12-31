@@ -1,6 +1,6 @@
 import {latestResetInfo} from '../../../src/lib/latest-reset.mjs'
-import {getResetPlanState, formatPlanCountdown, interpretResetDirective, preferResetConfirmation} from '../../../src/lib/reset-plan.mjs'
-import {clockParts, wallInstants} from './codex-data.mjs'
+import {announcedDay, getResetPlanState, formatPlanCountdown, preferResetConfirmation, resetEvidence} from '../../../src/lib/reset-plan.mjs'
+import {resetEstimate, settlePlan} from '../../../src/lib/reset-context.mjs'
 
 const HOUR = 3600000
 const DAY = 24 * HOUR
@@ -45,35 +45,16 @@ export function resolveResetTimeline(posts, records, confirmation, now, groups =
       && [latest.record.id,latest.record.inReplyToId,latest.record.parent?.id].includes(plan.record.id)) {
     plan = {...plan,phase:'completed',completedAt:latest.at,confirmation:latest.record,remainingMs:0}
   }
-  return {latest, plan, day:announcedDay(rows,latest,now)}
-}
-
-// A calendar day is not an exact appointment or a deadline. Replies can clarify
-// the author's date without qualifying as a timed plan or a notification.
-function announcedDay(rows, latest, now) {
-  const zone = 'America/Los_Angeles'
-  const recent = rows.filter(r => !r.visibilityOnly && ['mirror','verified'].includes(r.textStatus) &&
-    r.url === 'https://x.com/thsottiaux/status/' + r.id && /^\d{15,22}$/.test(r.id) &&
-    Date.parse(r.postedAt) <= now && now - Date.parse(r.postedAt) <= 3 * DAY)
-    .sort((a,b)=>Date.parse(b.postedAt)-Date.parse(a.postedAt))
-  for (const record of recent) {
-    const posted = Date.parse(record.postedAt)
-    if (latest && latest.basis !== 'announcement' && latest.at >= posted) return null
-    if (interpretResetDirective(record)) return null
-    const text = String(record.original || '').trim().replace(/^@\w+\s+/, '')
-    if (!/^(?:tomorrow\s*=\s*(?:codex\s+)?reset|we(?: will|['’]ll) reset(?: again)? tomorrow|(?:global |codex )?reset tomorrow)[.!]?$/i.test(text)) continue
-    const date = clockParts(posted, zone).date
-    const midnight = days => wallInstants(new Date(Date.parse(date+'T00:00Z') + days*DAY)
-      .toISOString().slice(0,10),'00:00',zone)[0]
-    const start = midnight(1), end = midnight(2)
-    return start < end && now < end ? {record,start,end} : null
-  }
-  return null
+  // The same rules decide the Bark reminder and this countdown.
+  plan = settlePlan(plan, rows, proof, now)
+  const estimate = resetEstimate(rows, plan, proof, now)
+  return {latest, plan, estimate, day:announcedDay(rows, resetEvidence(rows,proof,now), now)}
 }
 
 // The shared parser sets approximate both for relative times ("in 10 min")
 // and for upper bounds ("by 4pm"). Only the latter is a deadline.
 export function targetKind(plan) {
+  if (plan?.estimated) return 'reply'
   if (plan?.before) return 'deadline'
   if (!plan?.approximate) return 'scheduled'
   return /\bwithin\b|\bby\s+(?:end of\b|eod\b|\d)|分钟内|小时内/i.test(plan.record?.original || '')
@@ -93,6 +74,15 @@ export function displayPlan(plan, now) {
   const target = Date.parse(plan.scheduledAt)
   if (!Number.isFinite(target) || now - target >= DAY) return null
   return target <= now ? {...plan,phase:'awaiting',remainingMs:0} : plan
+}
+
+// A reply gives a shorter estimate while its time lies ahead. After that the original
+// announcement returns, because a passed estimate is not evidence of completion.
+export function displayEstimate(estimate, now) {
+  if (!estimate) return null
+  const target = Date.parse(estimate.scheduledAt)
+  return target > now ? {record:estimate.record, scheduledAt:estimate.scheduledAt, estimated:true,
+    approximate:true, phase:'scheduled', remainingMs:target - now} : null
 }
 
 export function resetClock(plan, latest, now) {

@@ -159,12 +159,14 @@ export function historyStats(groups, zone, requested) {
 
 // One day in chronological order. Every entry names the kind of time it carries.
 // Effective times come only from a recorded resetAt, never from another series.
-export function dayEvents(day, {zone, records = [], groups = [], readings = [], plan}) {
+export function dayEvents(day, {zone, records = [], groups = [], readings = [], plan, original}) {
   const on = at => Number.isFinite(at) && clockParts(at, zone).date === day
   const published = records.map(record => ({kind:'published', id:record.id, at:time(record.postedAt), record}))
   const actual = groups.map(group => group.actual).filter(Boolean)
     .map(entry => ({kind:'actual', id:entry.id, at:entry.at, record:entry.record}))
   const observed = readings.map(entry => ({...entry, kind:'observed'}))
-  const planned = plan ? [{kind:'planned', id:plan.record?.id || 'plan', at:time(plan.scheduledAt), record:plan.record}] : []
+  // An estimate from a reply is listed beside the announced plan, not instead of it.
+  const planned = [plan, original].filter(Boolean).map(entry => ({kind:entry.estimated ? 'estimated' : 'planned',
+    id:entry.record?.id || 'plan', at:time(entry.scheduledAt), record:entry.record, target:targetKind(entry)}))
   return [...published, ...observed, ...actual, ...planned].filter(entry => on(entry.at)).sort(byTime)
 }

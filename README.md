@@ -16,7 +16,7 @@ Choose your time zone to see a live countdown to the announced time. Reaching ze
 
 - Select a day in the calendar to see its posts, observed resets and announced times side by side.
 - Open the timeline, charts or heatmap to compare **when a post appeared** with **when a source observed a reset**. Search Tibo’s posts to read the original. [How to read reset times](docs/MINUTE_DISCOVERY.en.md)
-- Under **Alerts**, enable Bark for plans and completions. Pick a reminder **10, 15, 30 or 60 minutes** before the target, or turn it off. Confirmed early completion cancels pending reminders. For offers of reset credits, **Codex cards** and **Claude cards** each have a separate switch. Both are off by default.
+- Under **Alerts**, enable Bark for plans and completions. Pick a reminder **10, 15, 30 or 60 minutes** before the target, or turn it off. If Tibo replies with the minutes left, you get one reminder right away. Confirmed early completion cancels pending reminders. For offers of reset credits, **Codex cards** and **Claude cards** each have a separate switch. Both are off by default.
 - Bark works with the browser closed. **Accepted by Bark** confirms the request reached the service. Check your phone for delivery. **Page alerts** require the page to keep running.
 
 The site no longer displays or sends Codex forecasts. Check your own account for quota and card eligibility.

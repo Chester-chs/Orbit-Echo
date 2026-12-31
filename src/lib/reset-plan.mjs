@@ -61,6 +61,7 @@ function localInstant(date,hour,minute,zone){
  return NaN; // Nonexistent local clock time at a DST transition.
 }
 function moveDate(date,days){const d=new Date(Date.UTC(date.year,date.month-1,date.day+days));return {year:d.getUTCFullYear(),month:d.getUTCMonth()+1,day:d.getUTCDate()};}
+
 const weekdays=['sun','mon','tue','wed','thu','fri','sat'],monthNames=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
 const weekdayText='(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?)(?:day)?';
 // Days from the author's local date to a day named next to the time. Null: named, but not certain.
@@ -155,6 +156,67 @@ export function interpretResetDirective(record){
  return legacy&&reply.selfReply&&/\bbanked\b|\breset credits?\b|重置券/i.test(content(record.parent))?{...legacy,scope:'banked'}:legacy;
 }
 
+// Every dated proof of a global reset, whichever source reported it first.
+// A later confirmation of the same reset never moves its earliest reading.
+export function resetEvidence(rows,confirmation,now){
+ const list=[],proof=normalizeResetConfirmation(confirmation,now);
+ if(proof){
+  const times=[proof.observedAt,proof.confirmedAt].map(Date.parse).filter(at=>at<=now);
+  list.push({id:proof.id,at:times.length?Math.min(...times):resetEvidenceAt(proof)});
+ }
+ for(const r of rows){
+  const at=r.visibilityOnly||!r.resetAt?NaN:Date.parse(r.resetAt);
+  if(at<=now)list.push({id:r.id,at});
+ }
+ return list;
+}
+// The proof names an older announcement, so it can belong to that round only.
+export function provesEarlier(evidence,record,rows){
+ const source=evidence.id!==record.id&&rows.find(r=>r.id===evidence.id);
+ return !!source&&!source.visibilityOnly&&Date.parse(source.postedAt)<Date.parse(record.postedAt)&&
+  (['reset','schedule'].includes(source.category)||!!interpretResetDirective(source)||classifyTiboPost(source,{parent:source.parent})?.kind==='commitment');
+}
+
+const dayName='(tomorrow|(?:on )?(?:sun|mon|tues|wednes|thurs|fri|satur)day)',resetName='(?:(?:a|an|the|another|one more|next|second) )?(?:(?:codex|global|usage) )?reset(?: day)?';
+const dayPosts=[
+ new RegExp('^'+dayName+'(?:\\s*[=:]\\s*| is | we have )'+resetName+'$','i'),
+ new RegExp('^'+resetName+'(?: is| lands?| landing| coming| happening)? '+dayName+'$','i'),
+ new RegExp('^we(?: will|[\'’]ll| are going to|[\'’]re going to) reset(?: (?:codex|limits|usage limits))?(?: again)? '+dayName+'$','i')
+];
+// "Tomorrow" refers to the author's Pacific calendar, including both DST changes.
+// These boundaries are context for replies, never scheduled reset timestamps.
+export function announcedDay(rows,evidence,now,grace=0){
+ const zone='America/Los_Angeles';
+ const recent=rows.filter(r=>trusted(r)&&r.url==='https://x.com/thsottiaux/status/'+r.id&&/^\d{15,22}$/.test(r.id)&&
+  Date.parse(r.postedAt)<=now&&now-Date.parse(r.postedAt)<=8*DAY).sort((a,b)=>Date.parse(b.postedAt)-Date.parse(a.postedAt));
+ for(const [index,record] of recent.entries()){
+  if(content(record).length>160)continue;
+  const text=content(record).replace(/^@\w+\s+/,'').replace(/(?:(?![😂🤣😜😝😉🙃🤡])[\p{Extended_Pictographic}\uFE0F\u200D.!。！\s])+$/u,'');
+  const name=dayPosts.map(rule=>text.match(rule)?.[1]).find(Boolean)?.toLowerCase();
+  if(!name||interpretResetDirective(record))continue;
+  const posted=Date.parse(record.postedAt),date=localParts(posted,zone);
+  const ahead=name==='tomorrow'?1:(weekdays.indexOf(name.replace('on ','').slice(0,3))-new Date(Date.UTC(date.year,date.month-1,date.day)).getUTCDay()+7)%7;
+  if(!ahead)return null;
+  const start=localInstant(moveDate(date,ahead),0,0,zone),end=localInstant(moveDate(date,ahead+1),0,0,zone);
+  if(!(start<end&&now<end+grace))return null;
+  // Only the round this post announced can close it. An unrelated reset that
+  // finishes first, or another plan due before that day, leaves it open.
+  const closed=recent.slice(0,index).some(later=>{
+   const directive=interpretResetDirective(later),at=Date.parse(later.postedAt);
+   if(!directive||directive.scope==='banked')return false;
+   if(directive.kind==='scheduled')return Date.parse(directive.scheduledAt)>=start;
+   if(directive.kind==='cancelled'||at>=start)return true;
+   const due=Date.parse(interpretResetDirective(recent.find(r=>r.id===completionPlanId(later,recent,now)))?.scheduledAt);
+   if(Number.isFinite(due))return due<at-6*HOUR;
+   // An earlier "resetting today" without a time explains a completion well before that day.
+   return at>=start-3*HOUR||!recent.slice(index+1).some(r=>!r.visibilityOnly&&posted-Date.parse(r.postedAt)<36*HOUR&&
+    provesEarlier({id:r.id},record,recent));
+  })||(evidence||[]).some(e=>e.at>=posted&&(e.at>=start||!provesEarlier(e,record,recent)));
+  return closed?null:{record,start,end};
+ }
+ return null;
+}
+
 export function annotateResetPlan(record) {
  if(!record||typeof record!=='object')return record;
  if(record.visibilityOnly)return {...record,category:'post',resetType:'unknown',resetTypes:[],resetAt:null,scheduledAt:null};
@@ -189,14 +251,22 @@ function evidenceMatchesPlan(evidence,record){
  const parent=tiboReplyContext(record,{parent:record.parent}).selfReply&&(record.inReplyToId||record.parent?.id);
  return (evidence.id===record.id||evidence.id===parent)&&resetEvidenceAt(evidence)>=Date.parse(record.postedAt);
 }
+// "All propagated" just after "second reset tomorrow" closes the round that was
+// already due, not the one a day away. Both plans must be known to tell them apart.
+function finishesEarlier(at,plan,plans){
+ const target=p=>Date.parse(p.directive.scheduledAt);
+ return target(plan)-at>12*HOUR&&plans.some(p=>p.directive.scope===plan.directive.scope&&
+  Date.parse(p.record.postedAt)<Date.parse(plan.record.postedAt)&&Math.abs(at-target(p))<=6*HOUR);
+}
 // Keep a durable identity across the observation and a later confirmation of the same plan.
 export function completionPlanId(event,records=[],now=Date.now()){
  const directive=event.kind==='reset'?null:interpretResetDirective(event);
  if(event.kind!=='reset'&&directive?.kind!=='completed')return;
  const plans=records.filter(r=>Date.parse(r.postedAt)<=now&&now-Date.parse(r.postedAt)<7*DAY).map(record=>({record,directive:interpretResetDirective(record)})).filter(p=>p.directive?.kind==='scheduled').sort((a,b)=>Date.parse(b.record.postedAt)-Date.parse(a.record.postedAt));
+ const at=event.kind==='reset'?NaN:Date.parse(event.postedAt);
  if(event.kind==='reset')return plans.find(p=>evidenceMatchesPlan(event,p.record))?.record.id;
  const explicitParent=tiboReplyContext(event,{parent:event.parent}).selfReply&&(event.inReplyToId||event.parent?.id);
- return plans.find(p=>p.directive.scope===directive.scope&&Date.parse(p.record.postedAt)<Date.parse(event.postedAt)&&(!explicitParent||[p.record.id,p.record.inReplyToId,p.record.parent?.id].includes(explicitParent)))?.record.id;
+ return plans.find(p=>p.directive.scope===directive.scope&&Date.parse(p.record.postedAt)<Date.parse(event.postedAt)&&(explicitParent?[p.record.id,p.record.inReplyToId,p.record.parent?.id].includes(explicitParent):!finishesEarlier(at,p,plans)))?.record.id;
 }
 
 export function getResetPlanState(records=[],now=Date.now(),providerConfirmation=null) {
@@ -204,7 +274,9 @@ export function getResetPlanState(records=[],now=Date.now(),providerConfirmation
  const plan=items.find(x=>x.directive.kind==='scheduled'&&now-Date.parse(x.record.postedAt)<7*DAY);
  if(!plan)return null;
  const target=Date.parse(plan.directive.scheduledAt);
- const confirmation=items.find(x=>['completed','cancelled'].includes(x.directive.kind)&&x.directive.scope===plan.directive.scope&&Date.parse(x.record.postedAt)>Date.parse(plan.record.postedAt));
+ const plans=items.filter(x=>x.directive.kind==='scheduled');
+ const confirmation=items.find(x=>['completed','cancelled'].includes(x.directive.kind)&&x.directive.scope===plan.directive.scope&&Date.parse(x.record.postedAt)>Date.parse(plan.record.postedAt)&&
+  !(x.directive.kind==='completed'&&![plan.record.id,plan.record.inReplyToId].includes(x.record.inReplyToId||NaN)&&finishesEarlier(Date.parse(x.record.postedAt),plan,plans)));
  if(confirmation&&now-Date.parse(confirmation.record.postedAt)>DAY||!confirmation&&now-target>DAY)return null;
  const evidence=normalizeResetConfirmation(providerConfirmation,now),observation=evidence&&evidenceMatchesPlan(evidence,plan.record)?evidence:null;
  const phase=confirmation?.directive.kind||(observation?(observation.confirmationSource==='operator_observed'?'observed':'completed'):(now>=target?'awaiting':'scheduled'));

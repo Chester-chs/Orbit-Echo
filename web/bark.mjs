@@ -33,7 +33,13 @@ export function formatBark(job,{language='zh'}={}) {
  const zh=language==='zh',e=job.event||{};
  const url=new URL(SITE);
  let title,body;
- if(job.kind==='reminder'){
+ if(job.kind==='reminder'&&e.contextual){
+  title=zh?'星轨 · Codex 重置临近':'Orbit Echo · Codex reset approaching';
+  body=(zh?'根据 Tibo 跟帖推算，预计重置时间约':'Estimated from a reply by Tibo. Expected around')+'\n'+bothTimes(e.scheduledAt,zh)+
+    '\n\n'+(zh?'跟帖原话':'Reply')+'\n'+clip(e.quote,300)+'\n'+(zh?'发布于':'Posted')+'\n'+bothTimes(e.postedAt,zh)+
+    '\n\n'+(zh?'这是推算时间，可能变化。重置完成后会另行提醒。':'An estimate that may change. A separate alert follows once the reset is complete.')+'\nData: codex-reset.com';
+  url.hash='/pages/index/index?record='+encodeURIComponent(e.id);
+ }else if(job.kind==='reminder'){
   title=zh?'星轨 · Codex 即将重置':'Orbit Echo · Codex reset approaching';
   body=(zh?(e.before||e.approximate?'最晚计划时间':'计划时间'):(e.before||e.approximate?'Planned deadline':'Planned time'))+'\n'+bothTimes(e.scheduledAt,zh)+'\n'+(zh?'可能提前完成，以实际观测为准。':'May finish early. Check live status for completion.');
   url.hash='/pages/index/index?record='+encodeURIComponent(e.id);

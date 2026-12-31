@@ -102,7 +102,7 @@ onMounted(()=>request('load'))
    <div v-if="prefs.resetAlerts" class="langrow"><label for="lead-time">{{t('重置前提醒','Before a reset')}}</label>
     <select id="lead-time" v-model.number="prefs.leadMinutes"><option v-for="n in [0,10,15,30,60]" :key="n" :value="n">{{n?n+t(' 分钟',' min'):t('关闭','Off')}}</option></select>
    </div>
-   <p v-if="prefs.resetAlerts" class="assist">{{t('计划公布和确认完成时分别提醒。','Plan and completion alerts are separate.')}}{{prefs.leadMinutes?t('临近提醒会与短预告合并，提前完成或取消时跳过。',' Late announcements double as reminders. No reminder after a reset or cancellation.'):''}}</p>
+   <p v-if="prefs.resetAlerts" class="assist">{{t('计划公布和确认完成时分别提醒。','Plan and completion alerts are separate.')}}{{prefs.leadMinutes?t('临近提醒会与短预告合并。Tibo 临时给出剩余时间时会立即提醒，每轮一次。提前完成或取消时跳过。',' Late announcements double as reminders. If Tibo replies with the minutes left, you get one reminder right away. No reminder after a reset or cancellation.'):''}}</p>
    <p v-if="prefs.codexCards||prefs.claudeCards" class="assist">{{t('发卡提醒仅转达公告，到账请查账号。','Card alerts cover public offers. Check your account for credits.')}}</p>
    <div class="langrow"><label for="codex-language">{{t('推送语言','Alert language')}}</label><select id="codex-language" v-model="prefs.language"><option value="zh">简体中文</option><option value="en">English</option></select></div>
    <p class="assist" v-if="!prefs.resetAlerts&&!prefs.codexCards&&!prefs.claudeCards">{{bound?t('保存后暂停重置与发卡提醒。','Saving pauses reset and card alerts.'):t('请至少选择一种提醒。','Choose at least one alert type.')}}</p>

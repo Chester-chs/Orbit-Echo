@@ -6,6 +6,7 @@ import {archivedTranslations} from '../src/lib/translations-zh.mjs';
 import {readProvider} from './provider-budget.mjs';
 import {translatePublicText} from '../backend/translate.mjs';
 import {digest} from './bark.mjs';
+import {retainShortContext} from '../src/lib/reset-context.mjs';
 const iso=n=>new Date(n).toISOString(),FENCE='tibo-posts:baseline:v1',CONTEXT='tibo-posts:context:v1';
 export async function tiboContext(db,state,now=Date.now()){
  const rows=(await db.prepare("SELECT name,value FROM bark_meta WHERE name IN(?, 'codex-reset:confirmation:v1','benefits:claude:v1')").bind(CONTEXT).all()).results;
@@ -25,7 +26,10 @@ export async function discoverTiboPosts(env,{now=Date.now(),fetcher=fetch,transl
  ]);
  const posts=results.flatMap(r=>r.status==='fulfilled'?r.value:[]),feed=results[0].status==='fulfilled'?results[0].value:[];
  for(let i=0;i<results.length;i++)if(results[i].status==='rejected'&&results[i].reason?.code!=='minute_budget')log({event:'tweet_source_failed',source:i?'archive':'feed'});
- if(results[0].status==='fulfilled'){
+ // A short update can appear only in radar_context or the HTML archive.
+ // Retain these across ticks, without promoting them to plans or completions.
+ const short=posts.filter(p=>p.visibilityOnly&&retainShortContext(p,now));
+ if(results[0].status==='fulfilled'||short.length){
   // A later feature rollout must not hide posts published while this monitor was already active.
   const meta=(await db.prepare("SELECT name,value FROM bark_meta WHERE name IN(?, ?, 'codex-reset:baseline') OR name IN(SELECT 'tibo-posts:seen:'||value FROM json_each(?))").bind(FENCE,CONTEXT,JSON.stringify(feed.map(p=>p.id))).all()).results;
   const baseline=Number(meta.find(p=>p.name==='codex-reset:baseline')?.value??meta.find(p=>p.name===FENCE)?.value),seen=new Set(meta.map(p=>p.name)),events=[],processed=[];
@@ -56,7 +60,9 @@ export async function discoverTiboPosts(env,{now=Date.now(),fetcher=fetch,transl
   if(events.length)await db.prepare(`INSERT OR IGNORE INTO bark_events(recipient,event_key,kind,payload,state,available,created,updated)
    SELECT s.device_hash,json_extract(p.value,'$.key'),'alert',json_extract(p.value,'$.event'),'pending',?,?,? FROM json_each(?) p JOIN bark_subscriptions s JOIN bark_control c ON c.id=s.device_hash WHERE ${codexOptIn('p')} AND c.baseline_at<json_extract(p.value,'$.posted')`).bind(now,now,now,JSON.stringify(events)).run();
   if(processed.length)await db.prepare("INSERT OR IGNORE INTO bark_meta(name,value) SELECT 'tibo-posts:seen:'||value,? FROM json_each(?)").bind(String(now),JSON.stringify(processed)).run();
-  const context=mergeRecords(prior,feed.filter(p=>!p.visibilityOnly)).sort((a,b)=>Date.parse(b.postedAt)-Date.parse(a.postedAt)).slice(0,200);
+  const context=mergeRecords(prior,feed.filter(p=>!p.visibilityOnly),short)
+    .filter(p=>!p.visibilityOnly||retainShortContext(p,now))
+    .sort((a,b)=>Date.parse(b.postedAt)-Date.parse(a.postedAt)).slice(0,200);
   await db.prepare('INSERT INTO bark_meta(name,value) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value WHERE value!=excluded.value').bind(CONTEXT,JSON.stringify(context)).run();
   await db.prepare(`UPDATE bark_events AS c SET state='cancelled',code='superseded_by_plan',updated=? WHERE c.kind='alert' AND c.state IN('pending','retry') AND json_extract(c.payload,'$.tweetClass')='commitment' AND EXISTS(SELECT 1 FROM bark_events p WHERE p.recipient=c.recipient AND json_extract(p.payload,'$.tweetClass')='plan' AND p.state NOT IN('cancelled','failed') AND json_extract(p.payload,'$.threadId')=json_extract(c.payload,'$.threadId') AND ABS(julianday(json_extract(p.payload,'$.sourceAt'))-julianday(json_extract(c.payload,'$.sourceAt')))*86400000<=600000)`).bind(now).run();
  }

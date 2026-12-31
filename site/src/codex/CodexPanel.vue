@@ -12,7 +12,7 @@ import Surface from '../glass/Surface.vue'
 import {icons, lang, zone, zones, zonename, t, shortDate, monthLabel, clock, savePref} from '../ui.js'
 import {dayKey, monthGrid, moveMonth, resetOverview} from '../../../src/lib/calendar.mjs'
 import {formatTime} from '../../../src/lib/domain.mjs'
-import {resolveResetTimeline, displayPlan, resetClock, targetKind} from './reset-clock.mjs'
+import {resolveResetTimeline, displayEstimate, displayPlan, resetClock, targetKind} from './reset-clock.mjs'
 import {displayText} from '../../../src/lib/localized-content.mjs'
 import {createWebMonitor, canUsePageNotifications} from '../../../src/lib/web-alerts.mjs'
 import {overviewMessages} from '../../../src/lib/overview-i18n.js'
@@ -33,7 +33,8 @@ const labels = computed(() => ({
   scheduled: t('重置计划','Scheduled reset'), forecastSignal: t('重置相关','Reset related'),
   post: t('其他动态','Other post')
 }))
-const label = row => dayPlan.value?.record.id === row.id ? t('重置预告','Reset preview')
+const label = row => timeline.value.day?.record.id === row.id ? t('重置预告','Reset preview')
+  : timeline.value.estimate?.record.id === row.id ? t('重置跟帖','Reset update')
   : labels.value[row.resetTypes?.length > 1 ? 'mixed' : row.type] || labels.value.post
 const tag = row => ({automatic:'project',banked:'access',scheduled:'model',forecastSignal:'feature'})[row.type]
 
@@ -71,14 +72,27 @@ const latestTitle = computed(() => {
   if (basis === 'observed') return t('最近观测到的重置','Last reset observed')
   return c('latestReset')
 })
-const plan = computed(() => displayPlan(timeline.value.plan,now.value))
+const announced = computed(() => displayPlan(timeline.value.plan,now.value))
+// A credible reply takes over the clock. The announced plan stays available beside it.
+const estimate = computed(() => displayEstimate(timeline.value.estimate,now.value))
+const lapsed = computed(() => {
+  const age = now.value - Date.parse(timeline.value.estimate?.scheduledAt)
+  return age >= 0 && age < 3600000
+})
+const plan = computed(() => estimate.value || announced.value)
+const original = computed(() => estimate.value && timeline.value.estimate.source==='plan' ? timeline.value.plan : null)
+const originalDay = computed(() => {
+  const day = estimate.value && timeline.value.estimate.window
+  return day ? rangeText(day) : ''
+})
 const timer = computed(() => resetClock(plan.value,latest.value,now.value))
 const upcoming = computed(() => timer.value?.mode==='countdown')
 const target = computed(() => targetKind(plan.value))
 const deadline = computed(() => target.value === 'deadline')
 const planDay = computed(() => upcoming.value ? dayKey(plan.value.scheduledAt, zone.value) : null)
+const originalKey = computed(() => original.value ? dayKey(original.value.scheduledAt, zone.value) : null)
 const timingLabel = computed(() => {
-  if (upcoming.value) return t('重置倒计时','Reset countdown')
+  if (upcoming.value) return estimate.value ? t('预计重置倒计时','Estimated reset countdown') : t('重置倒计时','Reset countdown')
   if (dayPlan.value) return t('下次重置时间范围','Next reset window')
   if (!timer.value) return t('下次重置','Next reset')
   if (latest.value.basis==='confirmed') return t('距上次确认已过','Since reset confirmation')
@@ -89,18 +103,21 @@ const dayPlan = computed(() => {
   const day = timeline.value.day
   return day && !upcoming.value && !stale.value && now.value < day.end ? day : null
 })
-const windowTimes = computed(() => dayPlan.value ?
-  [dayPlan.value.start,dayPlan.value.end].map(at => {
-    const {date,time} = clockParts(at,zone.value)
-    return {iso:new Date(at).toISOString(),date:shortDate(date),time}
-  }) : [])
-const dayRange = computed(() => windowTimes.value.map(row=>row.date+' '+row.time).join(' – ')+' · '+zonename.value)
+const windowOf = day => [day.start,day.end].map(at => {
+  const {date,time} = clockParts(at,zone.value)
+  return {iso:new Date(at).toISOString(),date:shortDate(date),time}
+})
+const rangeText = day => windowOf(day).map(row=>row.date+' '+row.time).join(' – ')+' · '+zonename.value
+const windowTimes = computed(() => dayPlan.value ? windowOf(dayPlan.value) : [])
+const dayRange = computed(() => dayPlan.value ? rangeText(dayPlan.value) : '')
 const noTarget = computed(() => dayPlan.value
   ? t('下次重置已预告，具体时间未定','Next reset announced · Time TBD')
   : t('下次重置时间未公布','Next reset not announced'))
 const planSummary = computed(() => dayPlan.value ? noTarget.value+' · '+dayRange.value : noTarget.value)
 const resetNote = computed(() => {
   if (stale.value) return t('来源更新延迟，请核对原文。','Updates delayed. Check the source.')
+  if (estimate.value) return t('根据 Tibo 跟帖估算，实际时间以观测或确认为准。','Estimated from Tibo’s reply. The actual time may differ.')
+  if (lapsed.value) return t('跟帖估算的时间已过，尚未确认完成。','The estimated time has passed. Completion is unconfirmed.')
   if (upcoming.value) return deadline.value
     ? t('可能提前重置，实际时间以观测或确认为准。','The reset may happen sooner than this deadline.')
     : t('计划时间可能调整。','The scheduled time may change.')
@@ -111,13 +128,14 @@ const resetNote = computed(() => {
   if (latest.value?.basis==='announcement') return c('resetBasis_announcement')
   return ''
 })
-const targetLabel = computed(() => deadline.value ? t('最晚','By') : target.value==='estimate' ? t('计划约','Around') : t('计划时间','Scheduled for'))
+const targetLabel = computed(() => deadline.value ? t('最晚','By') : estimate.value ? t('预计约','Expected around') : target.value==='estimate' ? t('计划约','Around') : t('计划时间','Scheduled for'))
 const clockShare = computed(() => {
   if (upcoming.value) return [targetLabel.value + ' ' + stamp(plan.value.scheduledAt) + ' · ' + zonename.value,
     ...times.value.filter(row=>row.id!==zone.value).map(row=>cityName(row.id)+' '+row.date+' '+row.time),
+    estimate.value ? t('根据 Tibo 跟帖估算','Estimated from Tibo’s reply') : '',
     stale.value ? t('来源延迟，请核对原文','Source delayed. Check the original post.') : ''].filter(Boolean).join(' · ')
   const last = latest.value ? latestTitle.value + ' ' + stamp(latest.value.at) + ' · ' + zonename.value : ''
-  return [stale.value?t('来源更新延迟','Updates delayed'):planSummary.value,last,plan.value?.phase==='awaiting'?resetNote.value:''].filter(Boolean).join(' · ')
+  return [stale.value?t('来源更新延迟','Updates delayed'):planSummary.value,last,lapsed.value||plan.value?.phase==='awaiting'?resetNote.value:''].filter(Boolean).join(' · ')
 })
 const shareInstant = computed(()=>dayPlan.value?dayPlan.value.start:upcoming.value?Date.parse(plan.value.scheduledAt):
   latest.value && latest.value.basis!=='announcement'?latest.value.at:undefined)
@@ -129,7 +147,7 @@ const shareLabel = computed(()=>{
 const shareNote = computed(()=> {
   if (dayPlan.value) return t('仅公布日期，具体时刻未定。','Only the date was announced. No exact time yet.')+
     (latest.value?' '+latestTitle.value+' '+stamp(latest.value.at)+' · '+zonename.value:'')
-  if (stale.value || upcoming.value || ['awaiting','cancelled'].includes(plan.value?.phase))return resetNote.value
+  if (stale.value || upcoming.value || lapsed.value || ['awaiting','cancelled'].includes(plan.value?.phase))return resetNote.value
   return noTarget.value + t('，个人额度以账号为准。','. Check your account for quota.')
 })
 
@@ -148,9 +166,10 @@ const dayRecords = computed(() => overview.value.byDay[selected.value] || [])
 const dayReadings = computed(() => observations.value[selected.value] || [])
 const effective = computed(() => new Set(groups.value.filter(g=>g.actual).map(g=>dayKey(g.actual.at,zone.value))))
 const events = computed(() => dayEvents(selected.value,{zone:zone.value,records:dayRecords.value,groups:groups.value,
-  readings:dayReadings.value,plan:upcoming.value?plan.value:null}))
+  readings:dayReadings.value,plan:upcoming.value?plan.value:null,original:original.value}))
 const eventLabel = event => ({published:t('公告发布','Post published'),observed:t('来源实测','Source observation'),
-  actual:t('实际生效','Took effect'),planned:deadline.value?t('计划截止','Planned deadline'):t('计划时间','Planned time')})[event.kind]
+  actual:t('实际生效','Took effect'),estimated:t('跟帖估算','Estimated from reply'),
+  planned:event.target==='deadline'?t('计划截止','Planned deadline'):t('计划时间','Planned time')})[event.kind]
 const readingCount = key => observations.value[key]?.length||0
 const readingLabel = n => t(n+' 次实测',n+(n===1?' observation':' observations'))
 const postCountEn = n => n+(n===1?' post':' posts')
@@ -207,7 +226,7 @@ function closeDialog() {
 const cities = ['America/Los_Angeles','America/New_York','Europe/London','Asia/Shanghai']
 const cityName = key => zones[key]?.[lang.value === 'zh' ? 0 : 1] || key
 const reference = computed(() => upcoming.value ? Date.parse(plan.value.scheduledAt) : plan.value?.completedAt ?? Math.floor(now.value/60000)*60000)
-const referenceName = computed(() => upcoming.value ? (deadline.value ? t('最晚重置时间','Reset deadline') : t('计划时间','Planned time')) : plan.value?.completedAt ? t('完成记录','Completion') : t('当前时间','Current time'))
+const referenceName = computed(() => estimate.value ? t('预计重置时间','Estimated reset') : upcoming.value ? (deadline.value ? t('最晚重置时间','Reset deadline') : t('计划时间','Planned time')) : plan.value?.completedAt ? t('完成记录','Completion') : t('当前时间','Current time'))
 const sourceZone = ref('America/Los_Angeles'), dateInput = ref(''), timeInput = ref(''), fold = ref(0)
 const matches = computed(() => wallInstants(dateInput.value, timeInput.value, sourceZone.value))
 const conversion = computed(() => matches.value[fold.value])
@@ -361,19 +380,30 @@ onUnmounted(() => {
             <p v-if="upcoming" class="cx-clock-target">
               {{targetLabel}} <time :datetime="plan.scheduledAt">{{stamp(plan.scheduledAt)}}</time> · {{zonename}}
             </p>
+            <p v-if="estimate" class="cx-clock-state cx-clock-estimate" role="status">
+              <i aria-hidden="true"></i>{{t('根据 Tibo 跟帖估算','Estimated from Tibo’s reply')}}
+            </p>
             <p v-else-if="dayPlan" class="cx-clock-state" role="status">
               <i aria-hidden="true"></i>{{t('已公布日期，具体时刻未定','Date announced · Exact time TBD')}}
             </p>
-            <p v-else-if="timer" class="cx-clock-state" role="status">
+            <p v-else-if="timer && !upcoming" class="cx-clock-state" role="status">
               <i aria-hidden="true"></i>{{stale?t('下次重置时间暂无法核实','Next reset time unavailable'):noTarget}}
             </p>
-            <p v-if="latest" class="cx-clock-latest">
+            <p v-if="original" class="cx-clock-latest">
+              {{targetKind(original)==='deadline' ? t('原计划最晚','Original deadline') : t('原计划时间','Original plan')}} <time :datetime="original.scheduledAt">{{stamp(original.scheduledAt)}}</time> · {{zonename}}
+            </p>
+            <p v-else-if="originalDay" class="cx-clock-latest">{{t('原预告','Announced')}} {{originalDay}}</p>
+            <p v-else-if="latest" class="cx-clock-latest">
               {{latest.basis==='observed' ? t('上次实测','Last observed') : latestTitle}} <time :datetime="new Date(latest.at).toISOString()">{{stamp(latest.at)}}</time> · {{zonename}}
             </p>
-            <p v-if="resetNote && (!upcoming || stale || !latest)" class="cx-clock-note">{{resetNote}}</p>
+            <p v-if="resetNote && (!upcoming || stale || lapsed || !latest && !estimate)" class="cx-clock-note">{{resetNote}}</p>
           </div>
           <div class="hero-more">
-            <button v-if="dayPlan" class="read" @click="openDialog('post',dayPlan.record)"><Surface kind="clear"/>{{t('查看预告','View preview')}}<ArrowUpRight :size="16"/></button>
+            <template v-if="estimate">
+              <button class="read" @click="openDialog('post',estimate.record)"><Surface kind="clear"/>{{t('查看跟帖','View reply')}}<ArrowUpRight :size="16"/></button>
+              <button @click="openDialog('post',timeline.estimate.anchor)">{{original?t('原计划','Original'):originalDay?t('原预告','Preview'):t('相关公告','Related post')}}<ArrowUpRight :size="14"/></button>
+            </template>
+            <button v-else-if="dayPlan" class="read" @click="openDialog('post',dayPlan.record)"><Surface kind="clear"/>{{t('查看预告','View preview')}}<ArrowUpRight :size="16"/></button>
             <button v-else-if="upcoming || plan?.phase==='awaiting' || plan?.phase==='cancelled'" class="read" @click="openDialog('post',plan.record)"><Surface kind="clear"/>{{t('查看计划原文','View plan')}}<ArrowUpRight :size="16"/></button>
             <button v-else-if="latest?.record" class="read" @click="openDialog('post',latest.record)"><Surface kind="clear"/>{{t('查看公告','View post')}}<ArrowUpRight :size="17"/></button>
             <a v-else-if="latest?.sourceUrl" class="read" :href="latest.sourceUrl" target="_blank" rel="noopener noreferrer"><Surface kind="clear"/>{{c('viewResetSource')}}<ArrowUpRight :size="17"/></a>
@@ -401,11 +431,11 @@ onUnmounted(() => {
       <div class="dates" :class="{six:calendar.cells.length===42}">
         <span v-for="weekday in c('weekdays')" :key="weekday">{{weekday}}</span>
         <template v-for="(day,i) in calendar.cells" :key="day?.key||i">
-          <button v-if="day" class="day" :class="{today:day.today,chosen:selected===day.key,marked:day.records.length||day.planned||readingCount(day.key)||effective.has(day.key)}"
+          <button v-if="day" class="day" :class="{today:day.today,chosen:selected===day.key,marked:day.records.length||day.planned||day.key===originalKey||readingCount(day.key)||effective.has(day.key)}"
             :aria-pressed="selected===day.key" :aria-current="day.today?'date':undefined"
-            :aria-label="day.key+' · '+announcementCount(day.records.length)+(readingCount(day.key)?' · '+readingLabel(readingCount(day.key)):'')+(effective.has(day.key)?' · '+t('实际生效','Took effect'):'')+(day.planned?' · '+c('plannedReset'):'')"
+            :aria-label="day.key+' · '+announcementCount(day.records.length)+(readingCount(day.key)?' · '+readingLabel(readingCount(day.key)):'')+(effective.has(day.key)?' · '+t('实际生效','Took effect'):'')+(day.planned||day.key===originalKey?' · '+c('plannedReset'):'')"
             @click="inspectDay(day.key)">
-            <b>{{day.day}}</b><span class="dots"><i v-for="kind in day.types" :key="kind" :class="'cx-'+kind"></i><i v-if="readingCount(day.key)" class="cx-observed"></i><i v-if="effective.has(day.key)" class="cx-effective"></i><i v-if="day.planned" class="cx-planned"></i></span>
+            <b>{{day.day}}</b><span class="dots"><i v-for="kind in day.types" :key="kind" :class="'cx-'+kind"></i><i v-if="readingCount(day.key)" class="cx-observed"></i><i v-if="effective.has(day.key)" class="cx-effective"></i><i v-if="day.planned||day.key===originalKey" class="cx-planned"></i></span>
           </button>
           <span v-else></span>
         </template>
@@ -519,7 +549,8 @@ onUnmounted(() => {
       <h2 id="cx-dialog-title">{{dialogTitle}}</h2>
       <template v-if="modal==='post'">
         <time>{{detail.author}} · {{t('发布于 ','Published ')}}{{stamp(detail.postedAt)}} · {{zonename}}</time>
-        <p v-if="dayPlan?.record.id===detail.id">{{dayRange}}<br>{{t('按洛杉矶当地日期换算。Tibo 只说了“明天”，没有给出具体时刻或截止时间。','Converted from tomorrow in Los Angeles. Tibo gave no exact time or deadline.')}}</p>
+        <p v-if="dayPlan?.record.id===detail.id">{{dayRange}}<br>{{t('按洛杉矶当地日期换算。Tibo 只给了日期，没有给出具体时刻或截止时间。','Converted from the date in Los Angeles. Tibo gave no exact time or deadline.')}}</p>
+        <p v-if="timeline.estimate?.record.id===detail.id">{{t('预计约','Expected around')}} {{stamp(timeline.estimate.scheduledAt)}} · {{zonename}}<br>{{t('按这条跟帖的发布时间加 '+timeline.estimate.minutes+' 分钟推算，不是官方给出的准确时间。','Counted '+timeline.estimate.minutes+' minutes from the time of this reply. Not an exact time from Tibo.')}}</p>
         <p v-if="detail.scheduledAt">{{targetKind({...detail,record:detail})==='deadline'?t('最晚重置时间','Reset deadline'):c('plannedReset')}} · {{stamp(detail.scheduledAt)}} · {{zonename}}</p>
         <p v-if="detail.resetAt">{{c('resetBasis_actual')}} · {{stamp(detail.resetAt)}}</p>
         <p>{{displayText(detail,lang)}}</p>
@@ -533,6 +564,7 @@ onUnmounted(() => {
           <h3><i aria-hidden="true"></i><time :datetime="new Date(event.at).toISOString()">{{clock(event.at)}}</time>{{eventLabel(event)}}<span v-if="event.kind==='published'" class="tag" :class="tag(event.record)">{{label(event.record)}}</span></h3>
           <p v-if="event.kind==='observed'">{{t('codex-reset.com 观测到全局重置。个人账号恢复时间可能不同。','codex-reset.com observed a global reset. Your account may update at a different time.')}}</p>
           <p v-else-if="event.kind==='actual'">{{t('来源注明的生效时间。','Effective time stated by the source.')}}</p>
+          <p v-else-if="event.kind==='estimated'">{{t('按跟帖发布时间推算，尚未确认完成，未计入统计。','Counted from the time of the reply. Awaiting confirmation. Excluded from totals.')}}</p>
           <p v-else-if="event.kind==='planned'">{{t('尚未确认完成，未计入公告统计。','Awaiting confirmation. Excluded from historical totals.')}}</p>
           <p v-else>{{displayText(event.record,lang)}}</p>
           <blockquote v-if="event.kind!=='published' && event.record">{{t('关联推文','Related post')}} · {{t('发布于 ','Published ')}}{{stamp(event.record.postedAt)}}<br>{{displayText(event.record,lang)}}</blockquote>

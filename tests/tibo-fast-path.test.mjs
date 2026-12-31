@@ -22,6 +22,55 @@ async function setup({count=1,baseline=true,queue=false}={}){const db=database()
 function source(payload,latest=null){const calls=[];const fetcher=async url=>{calls.push(url);if(url.endsWith('/api/feed'))return Response.json(payload);if(url.endsWith('/api/forecast'))return Response.json({latest_alert:latest});if(url.endsWith('/tibo/x'))return new Response('<html>Archive temporarily unavailable</html>');return new Response('missing',{status:503});};return {fetcher,calls};}
 const log=()=>{};
 
+// Dec 26: the archive had reply flags but radar_context had only text and IDs.
+// Use the real timestamps with an injected clock, never a device or network.
+const dec = Date.parse('2026-12-26T22:25:36.472Z')
+const asContext=(text,id,time)=>({text,id,at:'2026-12-26T'+time+'.000Z',url:'https://x.com/thsottiaux/status/'+id,display_kind:'context',visibility_only:true})
+const deadlinePost=record('Mostly propagated. Second reset landing tomorrow by 4pm PST. Enjoy the holidays.',
+ '2136595292728484104',Date.parse('2026-12-25T22:49:48Z'))
+const cue=asContext('It is time','2136950463580999714','22:21:07')
+const fifteen=asContext('Give it 15 mins, should be all set','2136950577896870018','22:21:35')
+const ten=asContext('@javpixel_art You have 10 mins','2136951193494839677','22:24:01')
+const archiveHTML=items=>items.map(p=>'<article class="tx-row" id="p'+p.id+'" data-reply="'+(p.id===cue.id?0:1)+'"><div class="tx-card"><a class="tx-time" href="'+p.url+'"><time datetime="'+p.at+'"></time></a><p class="tx-text">'+p.text+'</p></div></article>').join('')
+async function minuteTick(e,sent,{now=dec,context=[],archive=[],posts=[deadlinePost],alert=null,offline=false,queueLater=false,outcome='sent'}={}){
+ const send=async job=>{sent.push(job);return {state:outcome,code:outcome==='sent'?'provider_accepted':'transport_uncertain'}}
+ const fetcher=async url=>{
+  if(url.endsWith('/api/feed')&&!offline)return Response.json(feed(posts,context,now))
+  if(url.endsWith('/tibo/x')&&archive.length)return new Response(archiveHTML(archive))
+  if(url.endsWith('/api/forecast'))return Response.json({latest_alert:alert})
+  return new Response('unavailable',{status:503})
+ }
+ const before=e.NOTIFY_DB.queries
+ await worker.scheduled({cron:'* * * * *'},e,{}, {now,fetcher,send})
+ assert.ok(e.NOTIFY_DB.queries-before<=48,'free database budget')
+ if(!queueLater&&e.BARK_QUEUE?.messages.length){
+  const messages=e.BARK_QUEUE.messages.splice(0).flatMap(({body})=>[1,2].map(()=>({body,ack(){},retry(){}})))
+  await consumeBarkBatch({messages},e,{now,send})
+ }
+}
+for(const queue of [false,true]){
+ const path=queue?'queue':'direct'
+ test(path+': Dec 26 contextual countdown is immediate, once, and independent of completion',async()=>{
+  const e=await setup({queue}),sent=[]
+  await minuteTick(e,sent,{context:[ten,cue,fifteen],archive:[fifteen,ten,cue]})
+  assert.equal(sent.length,1)
+  assert.equal(sent[0].kind,'reminder')
+  assert.equal(sent[0].event.id,ten.id)
+  assert.equal(sent[0].event.scheduledAt,'2026-12-26T22:34:01.000Z')
+  await minuteTick(e,sent,{now:dec+60000,context:[cue,fifteen,ten]})
+  assert.equal(sent.length,1)
+  const observed_at='2026-12-26T22:33:59.000Z'
+  const alert={kind:'reset',state:'confirmed',id:deadlinePost.id,url:deadlinePost.url,source_at:deadlinePost.at,
+   summary:'Global reset observed',confirmation_source:'operator_observed',observed_at}
+  await minuteTick(e,sent,{now:Date.parse(observed_at)+500,context:[ten,cue,fifteen],alert})
+  await minuteTick(e,sent,{now:Date.parse('2026-12-26T23:50:01Z'),alert})
+  assert.deepEqual(sent.map(j=>j.kind),['reminder','alert'])
+  assert.equal(sent[1].event.state,'confirmed')
+  assert.ok(e.kv.records.filter(r=>[cue.id,fifteen.id,ten.id].includes(r.id)).every(r=>r.visibilityOnly&&r.category==='post'))
+ })
+}
+
+
 const timelineClock=Date.parse('2026-12-30T01:49:04Z')
 const rollout=record("We're going, will be propagated by 6pm PST.",'2138086935554113935',timelineClock-721000,
  {kind:'candidate',explicit_reset_claim:true})

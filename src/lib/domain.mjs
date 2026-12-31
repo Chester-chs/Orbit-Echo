@@ -35,7 +35,7 @@ export function normalizeFeed(payload, now = Date.now()) {
           visibilityOnly:item.visibilityOnly===true,
           approximate:item.approximate===true,
           before:item.before===true,
-          isReply:item.isReply===true,replyingTo:item.replyingTo||null,inReplyToId:item.inReplyToId||null,parent:item.parent||null,providerKind:item.providerKind,explicitResetClaim:item.explicitResetClaim===true,
+          isReply:item.isReply===true,replyingTo:item.replyingTo||null,inReplyToId:item.inReplyToId||null,conversationId:item.conversationId||null,isQuote:item.isQuote===true,parent:item.parent||null,providerKind:item.providerKind,explicitResetClaim:item.explicitResetClaim===true,
           type: item.category==='schedule'?'scheduled':["automatic", "banked"].includes(item.resetType)
             ? item.resetType
             : "unknown",

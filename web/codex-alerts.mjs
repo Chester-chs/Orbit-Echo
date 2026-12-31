@@ -4,6 +4,7 @@ import {selectObservations,linkObservations} from '../backend/reset-observations
 import {mergeRecords} from '../backend/sources.mjs';
 import {isCard} from './benefits.mjs';
 import {readProvider} from './provider-budget.mjs';
+import {resetEstimate,settlePlan} from '../src/lib/reset-context.mjs';
 import {tiboContext} from './tibo-alerts.mjs';
 export const ALERT_KEY=a=>`alert:${a.id}:${a.kind}:${a.state}`;
 export function validAlertAt(a,now,baseline=0){const at=resetEvidenceAt(a);const type=a?.kind==='reset'&&a.state==='confirmed'||a?.kind==='tweet'&&['plan','commitment','completed'].includes(a.tweetClass)&&(a.tweetClass!=='plan'||Date.parse(a.scheduledAt)>now);return Boolean(type&&Number.isFinite(at)&&at>baseline&&at<=now&&now-at<21600000);}
@@ -16,6 +17,14 @@ export async function discoverCodexReset(env,{now=Date.now(),fetcher=fetch}={}){
  }catch(error){if(error.code!=='minute_budget')console.warn(JSON.stringify({event:'codex_reset_failed',path,reason:/^HTTP \d+$|^Response too large$|^Invalid codex-reset schema$/.test(error.message)?error.message:'Fetch or validation failed'}));return null;}
 }
 
+// A measurement can be attached to "It is time" instead of the plan it completed.
+function repliedPlanId(proof,records=[],now){
+ const rows=records.filter(r=>!isCard(r)),plan=getResetPlanState(rows,now,proof),closed=settlePlan(plan,rows,proof,now);
+ if(closed===plan)return;
+ // A reading long after the replied time may be a further reset, so it stays unassigned.
+ const hint=resetEstimate(rows,plan,null,now);
+ return hint?.source==='plan'&&resetEvidenceAt(proof)-Date.parse(hint.scheduledAt)<=30*60000?closed.record.id:undefined;
+}
 // Both public sources use the original subscriber cutoff, durable event key and
 // delivery claims. Upgrading the observer must not create a second notification path.
 async function registerConfirmation(db,alert,now,records){
@@ -26,7 +35,8 @@ async function registerConfirmation(db,alert,now,records){
   if(!confirmation||!validAlertAt(alert,now))return null;
   if(!records)try{records=(await tiboContext(db,{},now)).records;}catch{}
   alert.resetPlanId=completionPlanId(alert,records,now)||
-    (alert.sourcePostId?completionPlanId({...alert,id:alert.sourcePostId},records,now):undefined);
+    (alert.sourcePostId?completionPlanId({...alert,id:alert.sourcePostId},records,now):undefined)||
+    repliedPlanId(confirmation,records,now);
   const result=await db.prepare(`INSERT OR IGNORE INTO bark_events(recipient,event_key,kind,payload,state,available,created,updated)
    SELECT s.device_hash,?,'alert',?,'pending',?,?,? FROM bark_subscriptions s JOIN bark_control c ON c.id=s.device_hash
    WHERE s.reset_alerts=1 AND c.baseline_at<? AND CAST((SELECT value FROM bark_meta WHERE name='codex-reset:baseline') AS INTEGER)<?`).bind(ALERT_KEY(alert),JSON.stringify(alert),now,now,now,resetEvidenceAt(alert),resetEvidenceAt(alert)).run();
@@ -83,7 +93,8 @@ export async function discoverObservedReset(env,readings,{now,state,posts,primar
  }
  return null;
 }
-export const KIND_ORDER="CASE kind WHEN 'test' THEN 0 WHEN 'alert' THEN 1 WHEN 'reset' THEN 2 WHEN 'forecast' THEN 3 ELSE 4 END";
+// A reminder expires with its countdown, so it goes ahead of ordinary announcements.
+export const KIND_ORDER="CASE kind WHEN 'test' THEN 0 WHEN 'alert' THEN 1 WHEN 'reminder' THEN 2 WHEN 'reset' THEN 3 WHEN 'forecast' THEN 4 ELSE 5 END";
 
 export async function publicResetConfirmation(db,now=Date.now()) {
  if(!db)return null;
