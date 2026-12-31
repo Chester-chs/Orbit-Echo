@@ -25,16 +25,18 @@ export function shareData(props,lang,zone,now=Date.now()){
   const items=String(props.text??'').split(/\n+/).map(line=>clean(line)).filter(Boolean)
   const text=items.join(items.length>1&&items.length<=8&&!reset?' / ':' ').slice(0,500)
   const event=Number.isFinite(props.instant)?props.instant:null
+  const windowEnd=reset && event!==null && Number.isFinite(props.windowEnd) && props.windowEnd>event ? props.windowEnd : null
   const rows=event!==null?[
     ['America/Los_Angeles',zh?'洛杉矶':'Los Angeles'],['America/New_York',zh?'纽约':'New York'],
     ['Europe/London',zh?'伦敦':'London'],['Asia/Shanghai',zh?'北京':'Beijing']
   ].map(([id,name])=>{
     const value=clockParts(event,id)
-    return {name,id,time:value.time,date:value.date}
+    const end=windowEnd!==null?clockParts(windowEnd,id):null
+    return {name,id,time:value.time,date:value.date,...(end?{endTime:end.time,endDate:end.date}:{})}
   }):[]
   return {zh,lang,zone,title,text,items:reset?[]:items.slice(0,8),url,reset,rows,stamp:local,zoneName:clean(props.zoneName,40)||zone,
     label:clean(props.label,76),subtitle:clean(props.subtitle,120),source:new URL(url).hostname,
-    caption:[title,text].filter(Boolean).join(' · '),instant:event,
+    caption:[title,text].filter(Boolean).join(' · '),instant:event,windowEnd,
     kind:reset?'codex':'news',generated:now}
 }
 
@@ -190,8 +192,14 @@ export async function paintShareCard(canvas,card){
   type(card.label||(reset?'Codex':zh?'动态速览':'Release notes'),72,237,'#96ede2')
   if(rows.length){
     const here=clockParts(card.instant,card.zone)
-    font(124,680);type(here.time,64,379)
-    font(39,550);type(here.date+'  ·  '+card.zoneName,72,444,'#edf4ff')
+    if(card.windowEnd!==null){
+      const end=clockParts(card.windowEnd,card.zone)
+      font(92,680);type(here.time+'  →  '+end.time,68,366)
+      font(36,550);type(here.date+'  →  '+end.date+'  ·  '+card.zoneName,72,439,'#edf4ff')
+    }else{
+      font(124,680);type(here.time,64,379)
+      font(39,550);type(here.date+'  ·  '+card.zoneName,72,444,'#edf4ff')
+    }
     round(c,64,509,952,359,42,'#e1edff14','#d8e8ff3b')
     for(const [i,row] of rows.entries()){
       const y=581+81*i
@@ -199,8 +207,12 @@ export async function paintShareCard(canvas,card){
       const color=active?'#8cf8e0':'#edf4ff'
       font(36,active?670:500);type(row.name,108,y,color)
       c.textAlign='right'
-      font(31,500);type(row.date,748,y,active?color:'#c4d5eb')
-      font(44,650);type(row.time,968,y,color)
+      if(row.endTime){
+        font(31,560);type(row.date.slice(5)+'  '+row.time+'    →    '+row.endDate.slice(5)+'  '+row.endTime,968,y,color)
+      }else{
+        font(31,500);type(row.date,748,y,active?color:'#c4d5eb')
+        font(44,650);type(row.time,968,y,color)
+      }
       c.textAlign='left'
       if(i<3){c.fillStyle='#c9ddff25';c.fillRect(107,y+29,862,2)}
     }

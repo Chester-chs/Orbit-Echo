@@ -22,6 +22,186 @@ async function setup({count=1,baseline=true,queue=false}={}){const db=database()
 function source(payload,latest=null){const calls=[];const fetcher=async url=>{calls.push(url);if(url.endsWith('/api/feed'))return Response.json(payload);if(url.endsWith('/api/forecast'))return Response.json({latest_alert:latest});if(url.endsWith('/tibo/x'))return new Response('<html>Archive temporarily unavailable</html>');return new Response('missing',{status:503});};return {fetcher,calls};}
 const log=()=>{};
 
+const timelineClock=Date.parse('2026-12-30T01:49:04Z')
+const rollout=record("We're going, will be propagated by 6pm PST.",'2138086935554113935',timelineClock-721000,
+ {kind:'candidate',explicit_reset_claim:true})
+const pastPreview=record('We will reset again tomorrow','2137714741552595054',timelineClock-25*3600000,
+ {is_reply:true,replying_to:'other'})
+const announced={id:rollout.id,url:rollout.url,summary:rollout.text,scope:'global',type:'reset',banked_grant:false,confirmed:true,preview:false,
+ announced_at:rollout.at,source:'live',announcement_state:'announced',observation_result:'unknown'}
+const measured={...announced,id:pastPreview.id,url:pastPreview.url,summary:pastPreview.text,confirmed:false,preview:true,source:'operator-observed',
+ announced_at:iso(timelineClock-13000),observed_at:iso(timelineClock-13000),observation_result:'reset_observed'}
+const confirmed={id:rollout.id,kind:'reset',state:'confirmed',source_at:rollout.at,summary:'Observed',url:rollout.url,
+ confirmation_source:'operator_observed',observed_at:measured.observed_at}
+async function replayTick(env,sent,{now=timelineClock,posts=[rollout,pastPreview],events=[measured,announced],alert={kind:'watch',state:'active'},outcome='sent',outage='',cron='* * * * *'}={}){
+ const calls=[]
+ const send=async job=>{sent.push({id:job.event.id,state:job.event.state,kind:job.kind,key:job.key,observedAt:job.event.observedAt});return {state:outcome}}
+ const fetcher=async url=>{
+  const path=new URL(url).pathname
+  calls.push(path)
+  if(path===outage)return new Response('down',{status:503})
+  if(path==='/api/timeline')return Response.json({updated_at:iso(now),events})
+  if(path==='/api/feed')return Response.json(feed(posts,[],now))
+  if(path==='/api/forecast')return Response.json({latest_alert:alert})
+  return new Response('not available',{status:503})
+ }
+ await worker.scheduled({cron},env,{}, {now,fetcher,send})
+ if(env.BARK_QUEUE?.messages.length){
+  const messages=env.BARK_QUEUE.messages.splice(0).map(({body})=>({body,ack(){},retry(){}}))
+  await consumeBarkBatch({messages},env,{now,send})
+ }
+ return calls
+}
+for(const queue of [false,true]){
+ const path=queue?'queue':'direct'
+ test(path+': December 30 split observation triggers one completion when latest_alert is a watch',async()=>{
+  const e=await setup({queue}),sent=[]
+  const calls=await replayTick(e,sent)
+  assert.equal(sent.length,1)
+  assert.equal(sent[0].observedAt,measured.observed_at)
+  assert.equal(sent[0].state,'confirmed')
+  assert.equal(sent[0].id,rollout.id)
+  assert.equal(calls.filter(p=>p==='/api/timeline').length,1)
+  await replayTick(e,sent,{now:timelineClock+60000,alert:confirmed})
+  const done=record('Reset is complete.','2138086935554113999',timelineClock+101000)
+  await replayTick(e,sent,{now:timelineClock+120000,posts:[done,rollout],alert:{...confirmed,id:pastPreview.id,url:pastPreview.url}})
+  await replayTick(e,sent,{now:timelineClock+180000})
+  assert.equal(sent.length,1)
+  const body=await (await handleRequest(new Request('https://radar.test/api/feed'),e,{},timelineClock+180000)).json()
+  assert.equal(body.resetConfirmation.observedAt,measured.observed_at)
+ })
+ test(path+': a delivered public announcement cannot suppress its first evidence of completion',async()=>{
+  const e=await setup({queue}),sent=[]
+  e.kv.records=[{id:rollout.id,url:rollout.url,postedAt:rollout.at,original:rollout.text,category:'reset',resetType:'automatic',textStatus:'mirror',explicitResetClaim:true}]
+  e.kv.sources=[{name:'history',status:'ok',lastSuccessAt:iso(timelineClock-600000)}]
+  await replayTick(e,sent,{now:timelineClock-600000,events:[announced]})
+  assert.deepEqual(sent.map(x=>x.kind),['reset'])
+  await replayTick(e,sent)
+  await replayTick(e,sent,{now:timelineClock+60000,alert:confirmed})
+  assert.deepEqual(sent.map(x=>x.kind),['reset','alert'])
+  assert.equal(sent[1].state,'confirmed')
+ })
+}
+
+test('the shared full-sync timeline is processed even if the ten-minute cron owns the permit',async()=>{
+ const e=await setup(),sent=[]
+ const now=timelineClock+60000
+ const tick=async cron=>replayTick(e,sent,{now,cron,posts:[rollout,pastPreview]})
+ const calls=[...await tick('* * * * *'),...await tick('*/10 * * * *')]
+ assert.equal(calls.filter(p=>p==='/api/timeline').length,1)
+ assert.equal(e.NOTIFY_DB.sql.prepare("SELECT count(*) n FROM bark_events WHERE kind='alert' AND state='pending'").get().n,1)
+ await replayTick(e,sent,{now:now+60000})
+ assert.equal(sent.length,1)
+ assert.equal(sent[0].observedAt,measured.observed_at)
+})
+test('minute overlap and repeated timeline reads cannot redeliver a completion',async()=>{
+ const e=await setup(),sent=[]
+ const [a,b]=await Promise.all([replayTick(e,sent),replayTick(e,sent)])
+ assert.equal([...a,...b].filter(p=>p==='/api/timeline').length,1)
+ await replayTick(e,sent,{now:timelineClock+120000})
+ assert.equal(sent.length,1)
+})
+test('a pending completion with an uncertain delivery cannot block later unrelated work or be pushed again',async()=>{
+ const e=await setup(),sent=[]
+ await replayTick(e,sent,{outcome:'unknown'})
+ await replayTick(e,sent,{now:timelineClock+120000,alert:{...confirmed,id:pastPreview.id,url:pastPreview.url}})
+ assert.equal(sent.length,1)
+ assert.equal(e.NOTIFY_DB.sql.prepare("SELECT count(*) n FROM bark_events WHERE state IN ('pending','retry')").get().n,0)
+})
+
+for(const queue of [false,true]){
+ const path=queue?'queue':'direct'
+ test(path+': an uncertain completion stays terminal and does not hide a later timed plan',async()=>{
+  const e=await setup({queue}),sent=[]
+  await replayTick(e,sent,{outcome:'unknown'})
+  const later=record('We will reset in 2 hours.','2138086935554114551',timelineClock+150000)
+  await replayTick(e,sent,{now:timelineClock+120000,alert:{...confirmed,id:pastPreview.id,url:pastPreview.url}})
+  await replayTick(e,sent,{now:timelineClock+180000,posts:[later,rollout]})
+  await replayTick(e,sent,{now:timelineClock+300000,posts:[later,rollout]})
+  assert.deepEqual(sent.map(x=>x.state),['confirmed','plan'])
+  assert.equal(e.NOTIFY_DB.sql.prepare("SELECT count(*) n FROM bark_events WHERE state IN ('pending','retry')").get().n,0)
+ })
+ test(path+': the same provider record and timeline, in either order, send exactly once',async()=>{
+  for(const first of ['alert','timeline','both']){
+   const e=await setup({queue}),sent=[]
+   await replayTick(e,sent,{events:first==='alert'?[]:[measured,announced],alert:first==='timeline'?null:confirmed})
+   await replayTick(e,sent,{now:timelineClock+120000,alert:confirmed})
+   await replayTick(e,sent,{now:timelineClock+180000,alert:confirmed})
+   assert.equal(sent.length,1,first)
+   assert.equal(sent[0].observedAt,measured.observed_at)
+  }
+ })
+}
+
+test('private dispatch readiness checks do not expose a key or change any subscription',async()=>{
+ const e=await setup(),db=e.NOTIFY_DB.sql
+ db.prepare("INSERT INTO bark_meta(name,value) SELECT 'owner-import:v1',device_hash FROM bark_subscriptions").run()
+ const verify=async expected=>{
+  const snapshot=db.prepare('SELECT * FROM bark_subscriptions').all()
+  const status=await runVisitorBark(e,e.kv,{now:NOW,send:()=>assert.fail('readiness must not send')})
+  assert.equal(status.ownerReady,expected)
+  assert.equal(status.attempted,0)
+  assert.deepEqual(db.prepare('SELECT * FROM bark_subscriptions').all(),snapshot)
+  const data=await (await handleRequest(new Request('https://radar.test/api/feed'),e,{},NOW)).json()
+  assert.equal(data.ownerReady,undefined)
+ }
+ await verify(true)
+ db.exec('UPDATE bark_subscriptions SET reset_alerts=0')
+ await verify(false)
+ db.exec('UPDATE bark_subscriptions SET reset_alerts=1')
+ db.prepare("INSERT INTO bark_daily SELECT device_hash,?,20 FROM bark_subscriptions").run(iso(NOW).slice(0,10))
+ await verify(false)
+})
+
+for(const queue of [false,true]){
+ const path=queue?'queue':'direct'
+ test(path+': fresh observations survive upstream outages and never use the announcement as the measurement',async()=>{
+  for(const outage of ['/api/forecast','/api/timeline','/api/feed']){
+   const e=await setup({queue}),sent=[]
+   const ordinary={...measured,id:rollout.id,url:rollout.url,preview:false,confirmed:true}
+   await replayTick(e,sent,{events:[ordinary],alert:outage==='/api/timeline'?confirmed:null,outage})
+   assert.deepEqual(sent.map(j=>j.observedAt),[measured.observed_at],outage)
+  }
+ })
+ test(path+': no replay for old, ambiguous, future or credit-only observations and no delivery after opt-out',async()=>{
+  for(const patch of [
+   {events:[measured]}, {events:[announced]}, {events:[{...measured,observed_at:iso(timelineClock+1000)},announced]},
+   {events:[{...measured,observed_at:iso(timelineClock-21600000),preview:false,confirmed:true}]},
+   {events:[measured,announced,{...announced,id:record().id,url:record().url}]},
+   {events:[{...measured,preview:false,confirmed:true,banked_grant:true}]},
+   {events:[{...measured,preview:false,confirmed:true,scope:'team'}]},
+   {posts:[{...rollout,explicit_reset_claim:false}]},
+   {posts:[{...rollout,text:'Banked reset credits.'}]},
+   {events:[{...measured,observation_result:'unknown'},announced]}
+  ]){
+   const e=await setup({queue}),sent=[]
+   await replayTick(e,sent,patch)
+   assert.equal(sent.filter(j=>j.state==='confirmed').length,0)
+  }
+  for (const reason of ['new-monitor','disabled','new-device']){
+   const e=await setup({queue,baseline:reason!=='new-monitor'}),sent=[]
+   if(reason==='disabled')e.NOTIFY_DB.sql.exec('UPDATE bark_subscriptions SET reset_alerts=0')
+   if(reason==='new-device')e.NOTIFY_DB.sql.prepare('UPDATE bark_control SET baseline_at=?').run(timelineClock-100)
+   await replayTick(e,sent)
+   await replayTick(e,sent,{now:timelineClock+120000})
+   assert.deepEqual(sent,[],reason)
+  }
+ })
+ test(path+': fresh observation preempts an early reminder and still permits a later distinct reset',async()=>{
+  const e=await setup({queue}),sent=[]
+  const first=record('Reset in 30 minutes.',rollout.id,timelineClock-20*60000)
+  const observation={...measured,id:first.id,url:first.url,preview:false,confirmed:true}
+  await replayTick(e,sent,{posts:[first],events:[],now:timelineClock-19*60000})
+  await replayTick(e,sent,{posts:[first],events:[observation]})
+  await replayTick(e,sent,{posts:[first],events:[observation],now:timelineClock+120000})
+  const second=record('Reset in 15 minutes.','2138086935554113999',timelineClock+180000)
+  const next={...observation,id:second.id,url:second.url,observed_at:iso(timelineClock+240000)}
+  await replayTick(e,sent,{posts:[second,first],events:[observation],now:timelineClock+180000})
+  await replayTick(e,sent,{posts:[second,first],events:[next,observation],now:timelineClock+300000})
+  assert.deepEqual(sent.map(j=>j.state),['plan','confirmed','plan','confirmed'])
+ })
+}
+
 test('PST parser upgrades do not resend an unchanged plan already sent or possibly delivered',async()=>{
  for(const queue of [false,true])for(const state of ['sent','unknown','sending'])for(const tail of ['', ' More details.'.repeat(110)]){
   const e=await setup({queue}),now=Date.parse('2026-10-23T09:00:00Z'),p=record('Global reset tomorrow at 10am PST.'+tail,'2113492502355562875',Date.parse('2026-10-23T05:00:00Z'));

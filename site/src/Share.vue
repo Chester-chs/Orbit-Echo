@@ -4,7 +4,7 @@ import {Share2,Check,Download,Copy,X,LoaderCircle,ImageDown,Link2} from '@lucide
 import {lang,t,zone,zonename} from './ui.js'
 import {paintShareCard,shareData} from './share-card.mjs'
 
-const props=defineProps({title:String,text:String,url:String,section:String,label:String,subtitle:String,instant:Number})
+const props=defineProps({title:String,text:String,url:String,section:String,label:String,subtitle:String,instant:Number,windowEnd:Number})
 const popup=ref(null), canvas=ref(null), manual=ref(null)
 const current=shallowRef(null),file=shallowRef(null),preview=ref('')
 const copied=ref(false),canShareFile=ref(false),failed=ref(false),fallback=ref(''),message=ref('')
@@ -21,7 +21,7 @@ function close(){
 onBeforeUnmount(close)
 // Close a now-invalid snapshot immediately when the announced target or
 // underlying evidence changes. A new click rebuilds it in the selected zone.
-watch(()=>[props.instant,props.text,props.url,props.label,lang.value,zone.value],()=>{ if(current.value)close() })
+watch(()=>[props.instant,props.windowEnd,props.text,props.url,props.label,lang.value,zone.value],()=>{ if(current.value)close() })
 async function open(){
   const run=++generation
   copied.value=failed.value=canShareFile.value=false

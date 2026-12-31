@@ -12,7 +12,7 @@ When the target passes, the site waits for evidence. Early completion, cancellat
 
 Use **Time converter** to compare cities. The site reads PT as Los Angeles local time, including daylight saving. Explicit PST and PDT use UTC−8 and UTC−7 respectively.
 
-If Tibo only says the reset is tomorrow, Orbit Echo converts that Los Angeles calendar day to your selected time zone. The exact time remains unknown, so the clock does not count down to midnight.
+If Tibo only says the reset is tomorrow, the main card and share image highlight that Los Angeles calendar day in your selected time zone. The end of the window is not a promised deadline. A countdown begins when a specific time is announced.
 
 ## Read the history
 
@@ -26,7 +26,7 @@ The calendar counts reset posts by publication date and marks observed resets se
 
 History keeps these times separate. A confirmation can arrive after the reset. You redeem reset cards yourself. A card offer on its own does not change the global reset clock.
 
-The source sometimes attaches a measurement to an earlier preview. Orbit Echo checks it against the global rollout announcement before updating the clock and calendar. Restoring historical readings does not send Bark alerts.
+The source sometimes attaches a measurement to an earlier preview. Orbit Echo checks it against the global rollout announcement before updating the clock and calendar. When reset alerts are enabled, a fresh observation and Tibo’s confirmation of the same reset share one completion alert. A preview alone or a countdown reaching zero cannot trigger it.
 
 ## When should a reminder arrive?
 

@@ -52,7 +52,9 @@ npx wrangler deploy --config web/wrangler.jsonc
 npx wrangler tail --config web/wrangler.jsonc --format pretty
 ```
 
-公开推文 `/api/feed`、文字归档 `/tibo/x` 和确认接口 `/api/forecast` 每分钟检查，持久化许可与完整采集共用。网页每分钟刷新；完整采集的 5/10 分钟周期按部署配置保留。上游、缓存及网络仍可能延迟，1–4 分钟不是送达保证。详见[每分钟发现](MINUTE_DISCOVERY.md)。
+云端约每分钟检查公开推文、归档和确认接口。另查 `/api/timeline` 的全局实测，和完整采集共用每分钟一次的访问许可。跨帖实测须匹配此前一小时内唯一的全局公告，且原帖明确涉及重置。上游、缓存及网络仍可能延迟，1–4 分钟不是送达保证。详见[每分钟发现](MINUTE_DISCOVERY.md)。
+
+计划、普通公告和完成确认分开处理。同一轮的完成提醒会检查已有的发送记录。如果 Bark 请求结果不明，完成提醒不自动重发，避免手机收到两次。明确可重试的失败仍按原有次数限制重试。
 
 `latest_alert` 未公开稳定 schema。目前保存的样本只确认了 `kind=reset, state=confirmed`；不认识的预警类型只记日志，不推送。明确计划仍走已有推文规则；模糊的 “Landing…” 不会被擅自当作重置承诺。实测确认只表示来源自有监测账号，不保证你个人恢复。
 

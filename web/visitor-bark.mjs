@@ -66,8 +66,13 @@ async function validateDevice(key,fetcher){
 }
 export async function ensureOwnerSubscription(env,now=Date.now()){
  if(!configured(env))return;
- const db=env.NOTIFY_DB,marker=await db.prepare("SELECT value FROM bark_meta WHERE name='owner-import:v1'").first();
- if(marker||!env.BARK_DEVICE_KEY)return;
+ const db=env.NOTIFY_DB,marker=await db.prepare(`SELECT EXISTS(
+   SELECT 1 FROM bark_subscriptions s JOIN bark_control c ON c.id=s.device_hash
+   WHERE s.device_hash=m.value AND s.reset_alerts=1 AND c.baseline_at IS NOT NULL
+   AND COALESCE((SELECT attempts FROM bark_daily WHERE recipient=s.device_hash AND day=?),0)<20
+   AND COALESCE((SELECT attempts FROM bark_daily WHERE recipient=? AND day=?),0)<600
+  ) AS ready FROM bark_meta m WHERE m.name='owner-import:v1'`).bind(iso(now).slice(0,10),LOCK,iso(now).slice(0,10)).first();
+ if(marker||!env.BARK_DEVICE_KEY)return marker?Boolean(marker.ready):undefined;
  const key=parseBarkKey(env.BARK_DEVICE_KEY),id=await digest(key),s=barkSettings(env),cipher=await sealDevice(key,env.BARK_CIPHER_SECRET);
  await db.batch([
   db.prepare('INSERT OR IGNORE INTO bark_subscriptions(device_hash,device_cipher,device_hint,token_hash,reset_alerts,forecast_alerts,threshold,language,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(id,cipher,'•••• '+key.slice(-4),await digest(crypto.randomUUID()),Number(s.resetAlerts),Number(s.forecastAlerts),s.threshold,s.language,now,now),
@@ -164,7 +169,7 @@ export async function runVisitorBark(env,state,{now=Date.now,send=sendBark}={}){
  env={...env,NOTIFY_DB:countingDb(env.NOTIFY_DB)};
  const clock=typeof now==='function'?now:()=>now,n=clock(),db=env.NOTIFY_DB,token=crypto.randomUUID();
  state=separatePlans(await tiboContext(db,state||{},n));
- await ensureOwnerSubscription(env,n);
+ const ownerReady=await ensureOwnerSubscription(env,n);
  await db.prepare('INSERT OR IGNORE INTO bark_control(id) VALUES(?)').bind(LOCK).run();
  const lease=await db.prepare('UPDATE bark_control SET lease_token=?,lease_until=? WHERE id=? AND lease_until<=?').bind(token,n+LEASE,LOCK,n).run();if(!lease.meta.changes)return {state:'busy'};
  let attempted=0,candidates=0;const served=[];
@@ -183,7 +188,7 @@ export async function runVisitorBark(env,state,{now=Date.now,send=sendBark}={}){
   const fresh=ready(state,n);
   const plannedRecords=(state.records||[]).filter(r=>r.category==='schedule');
   if(fresh){
-   const resets=await Promise.all((state?.records||[]).map(annotateResetPlan).filter(r=>['reset','schedule'].includes(r.category)&&['automatic','banked'].includes(r.resetType)&&/^\d+$/.test(r.id)&&/^https:\/\/(?:x\.com|twitter\.com)\/(?:thsottiaux|i)\/status\/\d+$/.test(r.url)&&Date.parse(r.postedAt)<=n&&n-Date.parse(r.postedAt)<21600000).slice(0,1000).map(async r=>({posted:Date.parse(r.postedAt),event:{...compact(r),noticeScope:noticeScope(r),...(r.category==='schedule'?{sourceTextDigest:await digest(r.original)}:{}),resetPlanId:completionPlanId(r,plannedRecords,n),noticeKey:resetNoticeKey(r)}})));
+   const resets=await Promise.all((state?.records||[]).map(annotateResetPlan).filter(r=>['reset','schedule'].includes(r.category)&&['automatic','banked'].includes(r.resetType)&&/^\d+$/.test(r.id)&&/^https:\/\/(?:x\.com|twitter\.com)\/(?:thsottiaux|i)\/status\/\d+$/.test(r.url)&&Date.parse(r.postedAt)<=n&&n-Date.parse(r.postedAt)<21600000).slice(0,1000).map(async r=>({posted:Date.parse(r.postedAt),event:{...compact(r),announcementOnly:r.category==='reset'&&!r.completionNotice&&!r.resetAt,noticeScope:noticeScope(r),...(r.category==='schedule'?{sourceTextDigest:await digest(r.original)}:{}),resetPlanId:completionPlanId(r,plannedRecords,n),noticeKey:resetNoticeKey(r)}})));
    for(let i=0;i<resets.length;i+=100)await db.prepare(`INSERT OR IGNORE INTO bark_events(recipient,event_key,kind,payload,state,available,created,updated)
     SELECT s.device_hash,json_extract(r.value,'$.event.noticeKey'),'reset',json_extract(r.value,'$.event'),'pending',?,?,? FROM json_each(?) r JOIN bark_subscriptions s JOIN bark_control c ON c.id=s.device_hash WHERE ${codexOptIn('r')} AND json_extract(r.value,'$.posted')>=c.baseline_at AND json_extract(r.value,'$.posted')>CAST(COALESCE((SELECT value FROM bark_meta WHERE name='codex-reset:baseline'),(SELECT value FROM bark_meta WHERE name='tibo-posts:baseline:v1'),'0') AS INTEGER)`).bind(n,n,n,JSON.stringify(resets.slice(i,i+100))).run();
 
@@ -233,7 +238,9 @@ export async function runVisitorBark(env,state,{now=Date.now,send=sendBark}={}){
   }
   if(served.length)await db.prepare('UPDATE bark_subscriptions SET last_served=? WHERE device_hash IN(SELECT value FROM json_each(?))').bind(clock(),JSON.stringify(served)).run();
   await db.prepare('UPDATE bark_control SET last_run_at=? WHERE id=? AND lease_token=?').bind(clock(),LOCK,token).run();
-  return {state:fresh?'checked':'source_stale',attempted};
+  // Only a readiness bit reaches the private scheduled health log. No device
+  // address, recipient ID or per-subscriber content is exposed.
+  return {state:fresh?'checked':'source_stale',attempted,...(ownerReady==null?{}:{ownerReady})};
  }finally{await db.prepare('UPDATE bark_control SET lease_until=0,lease_token=NULL WHERE id=? AND lease_token=?').bind(LOCK,token).run();}
 }
 export async function visitorAdminStatus(env){
@@ -259,8 +266,12 @@ const coverageTimes=n=>[n-900000,n-43200000,n-21600000,n-21600000];
 // same window still needs its own notice. Existing payloads predate noticeScope.
 const cardNotice=alias=>`(COALESCE(json_extract(${alias}.payload,'$.noticeScope'),json_extract(${alias}.payload,'$.scope'),json_extract(${alias}.payload,'$.resetType'),'') IN ('banked','mixed') OR COALESCE(json_extract(${alias}.payload,'$.resetTypes') LIKE '%"banked"%',0))`;
 const sameSubject=alias=>`(json_extract(a.payload,'$.id')=json_extract(${alias}.payload,'$.id') OR (NOT ${cardNotice('a')} AND NOT ${cardNotice(alias)}) OR (json_extract(a.payload,'$.resetPlanId')=json_extract(${alias}.payload,'$.resetPlanId') AND ${cardNotice('a')}=${cardNotice(alias)}))`;
+// Legacy receipts without a classification flag conservatively cover their own
+// post. A known announcement without completion evidence must not block the
+// later measured reset for that same post.
+const priorCompletion=alias=>`(json_extract(a.payload,'$.completionNotice')=1 OR (json_extract(a.payload,'$.id')=json_extract(${alias}.payload,'$.id') AND (json_extract(a.payload,'$.resetAt') IS NOT NULL OR json_extract(a.payload,'$.announcementOnly') IS NOT 1 AND json_extract(a.payload,'$.original') IS NULL)))`;
 const completionEvent="((e.kind='alert' AND json_extract(e.payload,'$.state')='confirmed') OR (e.kind='reset' AND json_extract(e.payload,'$.completionNotice')=1))";
-const completionCoveredSQL=`${completionEvent} AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=e.recipient AND a.event_key!=e.event_key AND a.state='sent' AND (COALESCE(json_extract(a.payload,'$.resetPlanId'),json_extract(a.payload,'$.id'))=COALESCE(json_extract(e.payload,'$.resetPlanId'),json_extract(e.payload,'$.id')) OR (a.updated>? AND (json_extract(a.payload,'$.resetPlanId') IS NULL OR json_extract(e.payload,'$.resetPlanId') IS NULL))) AND ((a.kind='alert' AND json_extract(a.payload,'$.state')='confirmed') OR (a.kind='reset' AND json_extract(a.payload,'$.category')!='schedule' AND (json_extract(a.payload,'$.completionNotice')=1 OR json_extract(a.payload,'$.id')=json_extract(e.payload,'$.id')))) AND ${sameSubject('e')})`;
+const completionCoveredSQL=`${completionEvent} AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=e.recipient AND a.event_key!=e.event_key AND a.state IN('sent','unknown') AND (COALESCE(json_extract(a.payload,'$.resetPlanId'),json_extract(a.payload,'$.id'))=COALESCE(json_extract(e.payload,'$.resetPlanId'),json_extract(e.payload,'$.id')) OR (a.updated>? AND (json_extract(a.payload,'$.resetPlanId') IS NULL OR json_extract(e.payload,'$.resetPlanId') IS NULL))) AND ((a.kind='alert' AND json_extract(a.payload,'$.state')='confirmed') OR (a.kind='reset' AND json_extract(a.payload,'$.category')!='schedule' AND ${priorCompletion('e')})) AND ${sameSubject('e')})`;
 // Parser corrections must not re-alert an unchanged source post under a new UTC key.
 // New events compare full-text digests; legacy truncated payloads conservatively match their shared prefix.
 const editedPlanSQL=`(json_extract(e.payload,'$.category')='schedule' OR json_extract(e.payload,'$.tweetClass')='plan') AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=e.recipient AND a.event_key!=e.event_key AND a.state IN('sent','sending','unknown') AND (json_extract(a.payload,'$.category')='schedule' OR json_extract(a.payload,'$.tweetClass')='plan') AND json_extract(a.payload,'$.id')=json_extract(e.payload,'$.id') AND LENGTH(json_extract(a.payload,'$.original'))>0 AND CASE WHEN json_extract(a.payload,'$.sourceTextDigest') IS NOT NULL AND json_extract(e.payload,'$.sourceTextDigest') IS NOT NULL THEN json_extract(a.payload,'$.sourceTextDigest')=json_extract(e.payload,'$.sourceTextDigest') ELSE substr(json_extract(a.payload,'$.original'),1,MIN(length(json_extract(a.payload,'$.original')),length(json_extract(e.payload,'$.original'))))=substr(json_extract(e.payload,'$.original'),1,MIN(length(json_extract(a.payload,'$.original')),length(json_extract(e.payload,'$.original')))) END)`;
@@ -271,7 +282,7 @@ const planCoveredSQL=`(${editedPlanSQL}) OR (${repeatedPlanSQL})`;
 const coveredSQL=`e.kind='reset' AND json_extract(e.payload,'$.category')!='schedule' AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=e.recipient AND a.kind='alert' AND (json_extract(a.payload,'$.resetPlanId') IS NULL OR json_extract(e.payload,'$.resetPlanId') IS NULL OR json_extract(a.payload,'$.resetPlanId')=json_extract(e.payload,'$.resetPlanId')) AND a.state='sent' AND json_extract(a.payload,'$.state')='confirmed' AND ((CAST(COALESCE((SELECT value FROM bark_meta WHERE name='codex-reset:last-ok'),'0') AS INTEGER)>? AND a.updated>? AND (json_extract(a.payload,'$.id')=json_extract(e.payload,'$.id') OR (a.updated>? AND ABS(julianday(json_extract(a.payload,'$.sourceAt'))-julianday(json_extract(e.payload,'$.postedAt')))*86400000<21600000) OR (json_extract(e.payload,'$.resetAt') IS NOT NULL AND (json_extract(a.payload,'$.observedAt')=json_extract(e.payload,'$.resetAt') OR json_extract(a.payload,'$.confirmedAt')=json_extract(e.payload,'$.resetAt'))))) OR (json_extract(a.payload,'$.tweetClass')='completed' AND a.updated>? AND ABS(julianday(json_extract(a.payload,'$.sourceAt'))-julianday(json_extract(e.payload,'$.postedAt')))*86400000<21600000)) AND ${sameSubject('e')})`;
 const awaitingSQL=coveredSQL.replace("a.state='sent'","a.state IN('pending','retry','sending')");
 // A correlated claim prevents two Queue consumers from simultaneously sending completion alerts.
-const completionClaim=`NOT (((bark_events.kind='alert' AND json_extract(bark_events.payload,'$.state')='confirmed') OR (bark_events.kind='reset' AND COALESCE(json_extract(bark_events.payload,'$.completionNotice'),0)=1)) AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=bark_events.recipient AND a.event_key!=bark_events.event_key AND ((a.kind='alert' AND json_extract(a.payload,'$.state')='confirmed') OR (a.kind='reset' AND json_extract(a.payload,'$.category')!='schedule' AND (json_extract(a.payload,'$.completionNotice')=1 OR json_extract(a.payload,'$.id')=json_extract(bark_events.payload,'$.id')))) AND a.state IN('sending','sent','unknown') AND (COALESCE(json_extract(a.payload,'$.resetPlanId'),json_extract(a.payload,'$.id'))=COALESCE(json_extract(bark_events.payload,'$.resetPlanId'),json_extract(bark_events.payload,'$.id')) OR (a.updated>? AND (json_extract(a.payload,'$.resetPlanId') IS NULL OR json_extract(bark_events.payload,'$.resetPlanId') IS NULL))) AND ${sameSubject('bark_events')}))`;
+const completionClaim=`NOT (((bark_events.kind='alert' AND json_extract(bark_events.payload,'$.state')='confirmed') OR (bark_events.kind='reset' AND COALESCE(json_extract(bark_events.payload,'$.completionNotice'),0)=1)) AND EXISTS(SELECT 1 FROM bark_events a WHERE a.recipient=bark_events.recipient AND a.event_key!=bark_events.event_key AND ((a.kind='alert' AND json_extract(a.payload,'$.state')='confirmed') OR (a.kind='reset' AND json_extract(a.payload,'$.category')!='schedule' AND ${priorCompletion('bark_events')})) AND a.state IN('sending','sent','unknown') AND (COALESCE(json_extract(a.payload,'$.resetPlanId'),json_extract(a.payload,'$.id'))=COALESCE(json_extract(bark_events.payload,'$.resetPlanId'),json_extract(bark_events.payload,'$.id')) OR (a.updated>? AND (json_extract(a.payload,'$.resetPlanId') IS NULL OR json_extract(bark_events.payload,'$.resetPlanId') IS NULL))) AND ${sameSubject('bark_events')}))`;
 function currentNotice(event,state,now){
  return isCard(event)?isCurrentPlanNotice(event,state.cardRecords,now):isCurrentPlanNotice(event,state.globalRecords,now,state.resetConfirmation);
 }
@@ -304,7 +315,9 @@ export async function consumeBarkBatch(batch,env,{now=Date.now,send=sendBark}={}
    const finish=async(state,code,available=n)=>db.prepare('UPDATE bark_events SET state=?,code=?,available=?,updated=? WHERE recipient=? AND event_key=? AND state=? AND attempts=? AND updated=?').bind(state,code,available,clock(),row.recipient,row.event_key,row.state,row.attempts,row.updated).run();
    if(row.covered||row.completion_covered||row.plan_covered||!queueEligible(row,state,n,plan)||env.BARK_ENABLED!=='true'||!configured(env)){await finish('cancelled',row.completion_covered||row.plan_covered?'covered_by_earlier_alert':row.covered?'covered_by_codex_reset':'disabled_or_expired');message.ack();summary.skipped++;continue;}
    if(row.awaiting){message.retry({delaySeconds:60});summary.retried++;continue;}
-   if(row.state==='sending'&&env.BARK_RESEND_UNCERTAIN==='false'){await finish('unknown','interrupted');message.ack();summary.skipped++;continue;}
+   const isCompletion=row.kind==='alert'&&row.event.state==='confirmed'||row.kind==='reset'&&row.event.completionNotice;
+   const retryUncertain=!isCompletion&&env.BARK_RESEND_UNCERTAIN!=='false';
+   if(row.state==='sending'&&!retryUncertain){await finish('unknown','interrupted');message.ack();summary.skipped++;continue;}
    if(row.attempts>=3){await finish('failed','attempts_exhausted');message.ack();summary.skipped++;continue;}
    if(row.available>n){message.retry({delaySeconds:Math.min(86400,Math.ceil((row.available-n)/1000))});summary.retried++;continue;}
    const claimAt=clock(),attempts=row.attempts+1;
@@ -321,7 +334,7 @@ export async function consumeBarkBatch(batch,env,{now=Date.now,send=sendBark}={}
    if(!live){await save('pending','preferences_changed',clock()+60000,row.attempts);message.retry({delaySeconds:60});summary.retried++;continue;}
    if(!queueEligible(row,state,clock(),plan)){await save('cancelled','expired_before_dispatch');message.ack();summary.skipped++;continue;}
    let outcome;try{outcome=await send({kind:row.kind,event:row.event,key:row.event_key,collapseId:(await digest(row.event_key)).slice(0,32)},{BARK_DEVICE_KEY:key,BARK_LANGUAGE:row.language});}catch{outcome={state:'unknown',code:'transport_uncertain'};}
-   const uncertain=outcome.state==='unknown'&&env.BARK_RESEND_UNCERTAIN!=='false';
+   const uncertain=outcome.state==='unknown'&&retryUncertain;
    const retry=(outcome.state==='retry'||uncertain)&&attempts<3;
    const result=retry?'retry':outcome.state==='retry'||uncertain?'failed':['sent','failed','unknown'].includes(outcome.state)?outcome.state:'unknown';
    const code=['provider_accepted','transport_uncertain','response_uncertain'].includes(outcome.code)||/^provider_\d{3}$/.test(outcome.code)?outcome.code:result;

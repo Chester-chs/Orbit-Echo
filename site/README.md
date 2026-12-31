@@ -24,7 +24,7 @@ The runtime test uses a temporary database and simulated notification requests. 
 
 - **AI updates** combines a curated archive with articles from a separate publisher. A new installation needs its own publisher for live articles. The daily brief groups entries by date for browsing on the web. It has no Bark subscription.
 - **Models** uses [dated benchmark results](src/explore/models.mjs). Costs reflect the evaluation settings. [Status and GitHub](server/explore.mjs) use official service pages and GitHub Search. A saved repository list carries its snapshot date.
-- **Codex resets** uses public posts and completion evidence. The [reset clock](src/codex/reset-clock.mjs) and calendar use [source observations](server/observations.mjs) linked to global announcements. These readings do not trigger Bark notifications. [How to read the timestamps](../docs/MINUTE_DISCOVERY.en.md)
+- **Codex resets** uses public posts and completion evidence. The [reset clock](src/codex/reset-clock.mjs), calendar and Bark service share [observation checks](../backend/reset-observations.mjs). The service checks fresh measurements even when the page is closed. [How to read the timestamps](../docs/MINUTE_DISCOVERY.en.md)
 - **Sharing** generates PNGs in the browser. QR codes open the public AI or Codex section. **Copy text** includes a public link.
 
 ## Preferences and alerts

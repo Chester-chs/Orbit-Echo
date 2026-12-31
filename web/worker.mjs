@@ -1,6 +1,6 @@
 import {syncClaude} from './benefits.mjs';
 import {countingDb} from './query-budget.mjs';
-import {discoverCodexReset} from './codex-alerts.mjs';
+import {discoverCodexReset,discoverObservedReset,readResetObservations,freshReadings} from './codex-alerts.mjs';
 import {readProvider} from './provider-budget.mjs';
 import {discoverTiboPosts,tiboContext} from './tibo-alerts.mjs';
 import {sendBark} from './bark.mjs';
@@ -64,10 +64,14 @@ export async function handleRequest(request,env,ctx={},now=Date.now()) {
  } catch {return json({error:'Data temporarily unavailable'},503);}
 }
 
-export async function syncPublic(env,{now=Date.now(),collect=collectPublicSources,enrich=enrichOriginal,translate=translatePublicText,fetcher=fetch}={}) {
+export async function syncPublic(env,{now=Date.now(),collect=collectPublicSources,enrich=enrichOriginal,translate=translatePublicText,fetcher=fetch,onTimeline}={}) {
  const previous=await env.RADAR.get(KEY,'json');
  const backfill=!previous?.backfillComplete;
- const codexRequest=path=>readProvider(env,path,{now,fetcher});
+ const codexRequest=async path=>{
+  const data=await readProvider(env,path,{now,fetcher});
+  if(path==='/api/timeline'&&onTimeline)onTimeline(data);
+  return data;
+ };
  const snapshot=await collect({now:new Date(now).toISOString(),backfill,codexRequest,includeForecast:false});
  let state=mergePublic(previous,snapshot,now);
  if(collect===collectPublicSources)state.forecast=null;
@@ -108,15 +112,30 @@ export default {
  async queue(batch,env){return consumeBarkBatch(batch,env);},
  async scheduled(controller,env,ctx,{now=Date.now(),fetcher=fetch,send=sendBark}={}){
   if(env.NOTIFY_DB)env={...env,NOTIFY_DB:countingDb(env.NOTIFY_DB)};
-  if(controller.cron==='* * * * *'&&env.BARK_VISITORS_ENABLED==='true'){
-   await discoverCodexReset(env,{now,fetcher});
-   try{await discoverTiboPosts(env,{now,fetcher});}catch{console.error(JSON.stringify({event:'tweet_discovery_failed'}));}
+  let observations,primary,tweets,fullTimeline;
+  const minute=controller.cron==='* * * * *';
+  const visitors=env.BARK_VISITORS_ENABLED==='true';
+  if(minute&&visitors){
+   // Reserve the archive's normal ten-minute slot. Whichever scheduled check
+   // reads the timeline also processes it, sharing a persistent minute permit.
+   if(new Date(controller.scheduledTime??now).getUTCMinutes()%10!==0)observations=readResetObservations(env,{now,fetcher});
+   primary=await discoverCodexReset(env,{now,fetcher});
+   try{tweets=await discoverTiboPosts(env,{now,fetcher});}catch{console.error(JSON.stringify({event:'tweet_discovery_failed'}));}
   }
-  let state;try{state=controller.cron==='* * * * *'?await env.RADAR.get(KEY,'json'):await syncPublic(env,{now,fetcher});}catch{console.error(JSON.stringify({event:'public_sync_failed'}));if(env.BARK_VISITORS_ENABLED==='true'&&controller.cron!=='* * * * *')return;state={};}
-  if(env.BARK_VISITORS_ENABLED==='true'&&controller.cron!=='* * * * *'){
+  let state;
+  try{
+   state=minute?await env.RADAR.get(KEY,'json'):await syncPublic(env,{now,fetcher,onTimeline:data=>{fullTimeline=data;}});
+  }catch{console.error(JSON.stringify({event:'public_sync_failed'}));state={};}
+  let timeline='skipped';
+  if(visitors&&(observations||fullTimeline))try{
+   const readings=observations?await observations:freshReadings(fullTimeline,now);
+   timeline=readings?'checked':'unavailable';
+   await discoverObservedReset(env,readings,{now,state,posts:tweets?.records,primary});
+  }catch{timeline='error';console.error(JSON.stringify({event:'observation_check_failed'}));}
+  if(visitors&&!minute){
    if(env.CLAUDE_GRANTS==='true')try{await syncClaude(env,now,fetcher);}catch{console.warn('Claude promotions unavailable');}
    return;
   }
-  try{console.log(JSON.stringify({event:'bark_check',...await (env.BARK_VISITORS_ENABLED==='true'?runVisitorBark(env,state||{},{now,send}):runBark(env,state||{}))}));}catch{console.error(JSON.stringify({event:'bark_check_failed'}));}
+  try{console.log(JSON.stringify({event:'bark_check',timeline,...await (visitors?runVisitorBark(env,state||{},{now,send}):runBark(env,state||{}))}));}catch{console.error(JSON.stringify({event:'bark_check_failed'}));}
  },
 };

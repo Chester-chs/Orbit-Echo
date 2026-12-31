@@ -2,6 +2,18 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {linesFor,shareData} from '../src/share-card.mjs'
 const measure=s=>[...s].reduce((n,ch)=>n+(/[\u2e80-\uffef“”‘’…]/.test(ch)?2:1),0)
+test('a date-only reset share preserves both endpoints across time zones and New Year',()=>{
+ const start=Date.parse('2026-12-31T08:00:00Z'),end=Date.parse('2027-01-01T08:00:00Z')
+ const card=shareData({section:'codex',instant:start,windowEnd:end},'zh','Europe/London')
+ assert.equal(card.windowEnd,end)
+ assert.deepEqual(card.rows.map(r=>[r.date,r.time,r.endDate,r.endTime]),
+  ['00:00','03:00','08:00','16:00'].map(t=>['2026-12-31',t,'2027-01-01',t]))
+ for(const invalid of [undefined,start,start-1,NaN]){
+  const timed=shareData({section:'codex',instant:start,windowEnd:invalid},'en','UTC')
+  assert.equal(timed.windowEnd,null)
+  assert.ok(timed.rows.every(r=>!r.endDate))
+ }
+})
 const copy='今天太平洋标准时间下午 4 点，有人按下了按钮。各地用户（包括 Plus、Pro）需要等 10 到 15 分钟，才能看到“变化”！GPT-6.3 Astra 已上线：用得开心……好的。'
 test('no width leaves closing punctuation first or an opening mark last',()=>{
  for(let width=12;width<=60;width++){

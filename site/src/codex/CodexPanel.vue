@@ -79,6 +79,7 @@ const deadline = computed(() => target.value === 'deadline')
 const planDay = computed(() => upcoming.value ? dayKey(plan.value.scheduledAt, zone.value) : null)
 const timingLabel = computed(() => {
   if (upcoming.value) return t('重置倒计时','Reset countdown')
+  if (dayPlan.value) return t('下次重置时间范围','Next reset window')
   if (!timer.value) return t('下次重置','Next reset')
   if (latest.value.basis==='confirmed') return t('距上次确认已过','Since reset confirmation')
   if (latest.value.basis==='observed') return t('距上次实测重置已过','Since last observed reset')
@@ -88,14 +89,12 @@ const dayPlan = computed(() => {
   const day = timeline.value.day
   return day && !upcoming.value && !stale.value && now.value < day.end ? day : null
 })
-const dayRange = computed(() => {
-  if (!dayPlan.value) return ''
-  const local = at => {
+const windowTimes = computed(() => dayPlan.value ?
+  [dayPlan.value.start,dayPlan.value.end].map(at => {
     const {date,time} = clockParts(at,zone.value)
-    return shortDate(date)+' '+time
-  }
-  return local(dayPlan.value.start)+' – '+local(dayPlan.value.end)+' · '+zonename.value
-})
+    return {iso:new Date(at).toISOString(),date:shortDate(date),time}
+  }) : [])
+const dayRange = computed(() => windowTimes.value.map(row=>row.date+' '+row.time).join(' – ')+' · '+zonename.value)
 const noTarget = computed(() => dayPlan.value
   ? t('下次重置已预告，具体时间未定','Next reset announced · Time TBD')
   : t('下次重置时间未公布','Next reset not announced'))
@@ -120,14 +119,16 @@ const clockShare = computed(() => {
   const last = latest.value ? latestTitle.value + ' ' + stamp(latest.value.at) + ' · ' + zonename.value : ''
   return [stale.value?t('来源更新延迟','Updates delayed'):planSummary.value,last,plan.value?.phase==='awaiting'?resetNote.value:''].filter(Boolean).join(' · ')
 })
-const shareInstant = computed(()=>upcoming.value?Date.parse(plan.value.scheduledAt):
+const shareInstant = computed(()=>dayPlan.value?dayPlan.value.start:upcoming.value?Date.parse(plan.value.scheduledAt):
   latest.value && latest.value.basis!=='announcement'?latest.value.at:undefined)
 const shareLabel = computed(()=>{
+  if (dayPlan.value) return 'Codex · '+timingLabel.value
   if (!upcoming.value) return 'Codex · '+(shareInstant.value?latestTitle.value:t('重置状态','Reset status'))
   return t('Codex 重置 · ','Codex reset · ')+targetLabel.value
 })
 const shareNote = computed(()=> {
-  if (dayPlan.value) return planSummary.value
+  if (dayPlan.value) return t('仅公布日期，具体时刻未定。','Only the date was announced. No exact time yet.')+
+    (latest.value?' '+latestTitle.value+' '+stamp(latest.value.at)+' · '+zonename.value:'')
   if (stale.value || upcoming.value || ['awaiting','cancelled'].includes(plan.value?.phase))return resetNote.value
   return noTarget.value + t('，个人额度以账号为准。','. Check your account for quota.')
 })
@@ -339,12 +340,19 @@ onUnmounted(() => {
   <div class="panels">
     <section class="spot" :aria-label="t('Codex 重置概览','Codex reset overview')">
       <div class="planet"><Surface kind="sky" /></div>
-      <div class="hero-inner cx-clock" :data-state="upcoming?'countdown':timer?'elapsed':'idle'">
+      <div class="hero-inner cx-clock" :data-state="upcoming?'countdown':dayPlan?'window':timer?'elapsed':'idle'">
         <div class="hero-meta"><img :src="icons.openai" alt="">Codex<em></em>
           <span id="cx-clock-label">{{timingLabel}}</span>
+          <span v-if="dayPlan" class="cx-zone">{{zonename}}</span>
         </div>
         <template v-if="snapshot.checkedAt || latest || upcoming">
-          <h1 v-if="timer" class="cx-digits" role="timer" aria-labelledby="cx-clock-label" aria-live="off">
+          <h1 v-if="dayPlan" class="cx-clock-range" :aria-label="timingLabel+' · '+dayRange">
+            <template v-for="(part,index) in windowTimes" :key="part.iso">
+              <ArrowRight v-if="index" aria-hidden="true" :stroke-width="1.6"/>
+              <time :datetime="part.iso"><span>{{part.date}}</span><strong>{{part.time}}</strong></time>
+            </template>
+          </h1>
+          <h1 v-else-if="timer" class="cx-digits" role="timer" aria-labelledby="cx-clock-label" aria-live="off">
             <span v-if="timer.days" class="cx-day-count">{{timer.days}}<small>{{t('天',timer.days===1?'day':'days')}}</small></span>
             <span class="cx-hms">{{timer.time}}</span>
           </h1>
@@ -353,10 +361,12 @@ onUnmounted(() => {
             <p v-if="upcoming" class="cx-clock-target">
               {{targetLabel}} <time :datetime="plan.scheduledAt">{{stamp(plan.scheduledAt)}}</time> · {{zonename}}
             </p>
+            <p v-else-if="dayPlan" class="cx-clock-state" role="status">
+              <i aria-hidden="true"></i>{{t('已公布日期，具体时刻未定','Date announced · Exact time TBD')}}
+            </p>
             <p v-else-if="timer" class="cx-clock-state" role="status">
               <i aria-hidden="true"></i>{{stale?t('下次重置时间暂无法核实','Next reset time unavailable'):noTarget}}
             </p>
-            <p v-if="dayPlan" class="cx-clock-range">{{dayRange}}</p>
             <p v-if="latest" class="cx-clock-latest">
               {{latest.basis==='observed' ? t('上次实测','Last observed') : latestTitle}} <time :datetime="new Date(latest.at).toISOString()">{{stamp(latest.at)}}</time> · {{zonename}}
             </p>
@@ -420,7 +430,7 @@ onUnmounted(() => {
         </button>
       </div>
       <div class="cx-tools">
-        <Share v-if="snapshot.checkedAt" section="codex" :title="t('Codex 重置','Codex resets')" :text="clockShare" :instant="shareInstant" :label="shareLabel" :subtitle="shareNote" url="https://orbit-echo.pages.dev/#codex"/>
+        <Share v-if="snapshot.checkedAt" section="codex" :title="t('Codex 重置','Codex resets')" :text="clockShare" :instant="shareInstant" :window-end="dayPlan?.end" :label="shareLabel" :subtitle="shareNote" url="https://orbit-echo.pages.dev/#codex"/>
         <button @click="openDialog('sources')">{{c('dataDetails')}}<ArrowUpRight :size="14"/></button>
         <button class="secondary" @click="openDialog('alerts')"><Monitor :size="16"/>{{armed?t('网页提醒已开启','Page alerts on'):t('网页提醒','Page alerts')}}</button>
       </div>

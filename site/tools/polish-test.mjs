@@ -65,7 +65,11 @@ try{
   await modal.waitFor({state:'detached'})
  }
  await page.goto(base+'/#codex',{waitUntil:'domcontentloaded'})
- await page.locator('.cx-hms').waitFor()
+ await page.locator('.cx-hms, .cx-clock-range').waitFor()
+ if(await page.locator('.cx-clock-range').count()){
+   assert.equal(await page.locator('.cx-clock-range time').count(),2)
+   assert.equal(await page.locator('.cx-clock .cx-hms').count(),0)
+ }
  console.log('time',await page.locator('.cx-clock').innerText())
  await shot('codex')
  await openShare('.cx-overview .orbit-share','reset')
