@@ -2,6 +2,8 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
+**Website: [https://orbit-echo.pages.dev](https://orbit-echo.pages.dev/)**
+
 [AI updates](https://orbit-echo.pages.dev/) · [Codex resets](https://orbit-echo.pages.dev/#codex) · [Set up Bark on iPhone](docs/BARK_SETUP.en.md)
 
 Follow AI releases and check when a Codex reset is due. Open either page on your phone or computer. No sign-in is required. Use **中 / EN** in the top bar to switch languages.

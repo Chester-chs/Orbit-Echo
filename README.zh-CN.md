@@ -2,6 +2,8 @@
 
 [English](README.md) | **简体中文**
 
+**网址：[https://orbit-echo.pages.dev](https://orbit-echo.pages.dev/)**
+
 [AI 动态](https://orbit-echo.pages.dev/) · [Codex 重置](https://orbit-echo.pages.dev/#codex) · [iPhone 设置 Bark 提醒](docs/BARK_SETUP.md)
 
 在星轨查看 AI 发布动态和下一次 Codex 重置时间。手机、电脑都能直接打开，无需登录。点击顶栏的 **中 / EN** 可以切换语言。
