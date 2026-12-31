@@ -1,4 +1,5 @@
 import {codexData} from './codex.mjs'
+import {linkObservations} from './observations.mjs'
 const safeHeaders={
  'X-Content-Type-Options':'nosniff',
  'Referrer-Policy':'no-referrer',
@@ -34,7 +35,7 @@ export async function respond(request,assets,bind,fetcher=fetch,readHistory){
      ? Promise.resolve().then(readHistory).catch(()=>null) : null
    ])
    if(history?.observations) {
-    payload.observations=history.observations
+    payload.observations=linkObservations(history.observations,payload.resets)
     payload.observationsCheckedAt=history.asOf
    }
    return new Response(request.method==='HEAD'?null:JSON.stringify(payload),{headers:{...safeHeaders,'Content-Type':'application/json; charset=utf-8','Cache-Control':'public, max-age=30'}})

@@ -1,9 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {selectObservations, getObservations} from '../server/observations.mjs'
+import {selectObservations, getObservations, linkObservations} from '../server/observations.mjs'
 import {publicSummary} from '../server/public-cache.mjs'
 import {respond} from '../server/router.mjs'
-import {createCodexLoader} from '../src/codex/codex-data.mjs'
+import {createCodexLoader, collectPosts} from '../src/codex/codex-data.mjs'
+import {historyStats, resetHistory, dayEvents} from '../src/codex/history.mjs'
+import {resolveResetTimeline, resetClock} from '../src/codex/reset-clock.mjs'
+import {normalizeFeed} from '../../src/lib/domain.mjs'
 
 const id='2136995950824673692', now=Date.parse('2026-12-28T21:00:00Z')
 const event={id,type:'reset',scope:'global',confirmed:true,banked_grant:false,
@@ -80,4 +83,86 @@ test('offline and partial feed refreshes keep chart data but never treat it as l
  assert.equal(partial.feed.observationsCached,true)
  assert.deepEqual(partial.feed.observations,expected)
  assert.equal(partial.feed.resetConfirmation,null)
+})
+
+// The monitoring service attributed the measurement to a different post from
+// the one that announced the rollout. Its last-alert field still pointed to Dec 28.
+const date = Date.parse('2026-12-31T14:48:51Z')
+const link = id => 'https://x.com/thsottiaux/status/'+id
+const rolloutId='2138086935554113935', previewId='2137714741552595054'
+const observedAt='2026-12-30T01:48:51.000Z'
+const rollout={...event,id:rolloutId,url:link(rolloutId),source:'live',announcement_state:'announced',
+  announced_at:'2026-12-30T01:37:03.000Z',observation_result:'unknown',observed_at:null}
+const preview={...event,id:previewId,url:link(previewId),preview:true,confirmed:false,
+  announced_at:observedAt,observed_at:observedAt,announcement_state:'announced'}
+const notice={id:rolloutId,url:rollout.url,postedAt:rollout.announced_at,textStatus:'mirror',
+  category:'reset',resetType:'automatic',explicitResetClaim:true,original:'Rollout has started.'}
+const prior={id,url:link(id),state:'confirmed',kind:'reset',confirmationSource:'operator_observed',
+  sourceAt:event.observed_at,observedAt:event.observed_at}
+
+test('Dec 30 split measurement reaches the clock, calendar and chart exactly once without changing the alert feed',async()=>{
+ const request=new Request('https://orbit-echo.pages.dev/api/codex/feed')
+ const data={resets:[notice],posts:[notice],resetConfirmation:prior,status:'live'}
+ const history=await getObservations(async()=>Response.json({events:[preview,rollout,event,preview]}),date)
+ const body=await (await respond(request,{},null,()=>Response.json(data),()=>history)).json()
+ assert.deepEqual(body.observations[0],{id:rolloutId,observedAt,sourcePostId:previewId})
+ assert.deepEqual(body.resetConfirmation,prior)
+ assert.ok(!JSON.stringify(body).includes('private'))
+ const feed={...normalizeFeed(body,date),observations:body.observations}
+ const groups=resetHistory(feed,date)
+ const state=resolveResetTimeline(collectPosts(feed),feed.records,feed.resetConfirmation,date,groups)
+ assert.equal(state.latest.basis,'observed')
+ assert.equal(state.latest.at,Date.parse(observedAt))
+ assert.equal(feed.records[0].resetAt,null)
+ assert.deepEqual(resetClock(state.plan,state.latest,date),{mode:'elapsed',days:1,time:'13:00:00'})
+ for(const zone of ['Europe/London','Asia/Shanghai']){
+   const stats=historyStats(groups,zone,'observed')
+   const readings=stats.byDay['2026-12-30']
+   assert.equal(readings.length,1)
+   assert.equal(stats.actualCount,0)
+   const day=dayEvents('2026-12-30',{zone,records:feed.records,groups,readings})
+   assert.deepEqual(day.map(e=>[e.kind,e.at]),[['published',Date.parse(rollout.announced_at)],['observed',Date.parse(observedAt)]])
+ }
+})
+
+test('a preview cannot supply a timestamp on its own, with ambiguous posts or on mixed or non-global events',()=>{
+ const pick=(a,b,...more)=>linkObservations(selectObservations([a,b,...more],date),[notice])
+ assert.deepEqual(pick(preview),[])
+ for (const diff of [{source:'live'},{preview:false},{type:'plan'},{observation_result:'unknown'},
+   {observed_at:null},{observed_at:'2027-01-01T00:00:00Z'},{scope:'team'},{banked_grant:true},
+   {url:rollout.url},{announcement_state:'cancelled'}]) assert.deepEqual(pick({...preview,...diff},rollout),[])
+ for (const diff of [{preview:true},{source:'archive'},{confirmed:false},{url:preview.url},{banked_grant:true},
+   {announced_at:'2026-12-30T00:48:50Z'},{announced_at:'2026-12-30T01:48:52Z'}])
+   assert.deepEqual(pick(preview,{...rollout,...diff}),[])
+ assert.deepEqual(pick(preview,rollout,{...rollout,id,url:link(id)}),[])
+ const candidate=selectObservations([preview,rollout],date)
+ for (const diff of [{resetType:'banked'},{resetTypes:['automatic','banked']},{visibilityOnly:true},
+   {explicitResetClaim:false},{textStatus:'missing'},{postedAt:'2026-12-30T01:50:00Z'},
+   {category:'post'},{url:link(id)}])assert.deepEqual(linkObservations(candidate,[{...notice,...diff}]),[])
+})
+
+test('the first request after the measurement TTL refreshes and falls back on a source timeout',async()=>{
+ let cached
+ const cache={match:async()=>cached?.clone(),put:async(_,r)=>{cached=r}}
+ const read=(ms,fn)=>publicSummary('observations-v2',fn,60,{waitUntil(){assert.fail('must await the reading')}},cache,date+ms)
+ assert.equal(await read(0,async()=>1),1)
+ assert.equal(await read(59_999,async()=>2),1)
+ assert.equal(await read(60_000,async()=>2),2)
+ assert.equal(await read(120_000,async()=>{throw Error('timeout')}),2)
+})
+
+test('an older edge snapshot does not rewind the displayed clock or write a primary confirmation',async()=>{
+  const now=Date.now()
+  const iso=ms=>new Date(now+ms).toISOString()
+  const current={...notice,postedAt:iso(-120_000)}
+  let body={status:'live',resets:[current],posts:[current],observationsCheckedAt:iso(-10_000),
+    observations:[{id:current.id,observedAt:iso(-60_000)}]}
+  const load=createCodexLoader(async()=>Response.json(body))
+  const fresh=(await load()).feed
+  body={...body,observations:[],observationsCheckedAt:iso(-180_000)}
+  const result=(await load()).feed
+  assert.equal(result.observationsCached,true)
+  assert.deepEqual(result.observations,fresh.observations)
+  assert.equal(result.resetConfirmation,null)
+  assert.equal(resolveResetTimeline(collectPosts(result),result.records,null,now,resetHistory(result,now)).latest.at,now-60_000)
 })

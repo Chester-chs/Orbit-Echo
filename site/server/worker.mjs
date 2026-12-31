@@ -36,6 +36,6 @@ export default {
    if(!['https://pulse-radar-api.chqua75.workers.dev/api/feed','https://pulse-radar-api.chqua75.workers.dev/api/forecasts'].includes(url)||options.method!=='GET')
     throw new Error('Unsupported public data request')
    return env.CODEX_PUBLIC.fetch(url,{method:'GET',headers:{Accept:'application/json'},redirect:'manual',signal:options.signal})
-  },()=>shared('observations',getObservations,600))
+  },()=>shared('observations-v2',getObservations,60))
  }
 }

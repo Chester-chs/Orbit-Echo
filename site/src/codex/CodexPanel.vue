@@ -33,7 +33,8 @@ const labels = computed(() => ({
   scheduled: t('重置计划','Scheduled reset'), forecastSignal: t('重置相关','Reset related'),
   post: t('其他动态','Other post')
 }))
-const label = row => labels.value[row.resetTypes?.length > 1 ? 'mixed' : row.type] || labels.value.post
+const label = row => dayPlan.value?.record.id === row.id ? t('重置预告','Reset preview')
+  : labels.value[row.resetTypes?.length > 1 ? 'mixed' : row.type] || labels.value.post
 const tag = row => ({automatic:'project',banked:'access',scheduled:'model',forecastSignal:'feature'})[row.type]
 
 let storage
@@ -61,7 +62,7 @@ const observations = computed(() => {
   const stats=historyStats(groups.value,zone.value,'observed')
   return stats.basis==='observed'?stats.byDay:{}
 })
-const timeline = computed(() => resolveResetTimeline(posts.value,feed.value.records,feed.value.resetConfirmation,Date.now()))
+const timeline = computed(() => resolveResetTimeline(posts.value,feed.value.records,feed.value.resetConfirmation,Date.now(),groups.value))
 const latest = computed(() => timeline.value.latest)
 const latestTitle = computed(() => {
   const basis = latest.value?.basis
@@ -83,12 +84,28 @@ const timingLabel = computed(() => {
   if (latest.value.basis==='observed') return t('距上次实测重置已过','Since last observed reset')
   return t('距上次重置已过','Time since last reset')
 })
-const noTarget = computed(() => t('下次重置时间未公布','Next reset not announced'))
+const dayPlan = computed(() => {
+  const day = timeline.value.day
+  return day && !upcoming.value && !stale.value && now.value < day.end ? day : null
+})
+const dayRange = computed(() => {
+  if (!dayPlan.value) return ''
+  const local = at => {
+    const {date,time} = clockParts(at,zone.value)
+    return shortDate(date)+' '+time
+  }
+  return local(dayPlan.value.start)+' – '+local(dayPlan.value.end)+' · '+zonename.value
+})
+const noTarget = computed(() => dayPlan.value
+  ? t('下次重置已预告，具体时间未定','Next reset announced · Time TBD')
+  : t('下次重置时间未公布','Next reset not announced'))
+const planSummary = computed(() => dayPlan.value ? noTarget.value+' · '+dayRange.value : noTarget.value)
 const resetNote = computed(() => {
   if (stale.value) return t('来源更新延迟，请核对原文。','Updates delayed. Check the source.')
   if (upcoming.value) return deadline.value
     ? t('可能提前重置，实际时间以观测或确认为准。','The reset may happen sooner than this deadline.')
     : t('计划时间可能调整。','The scheduled time may change.')
+  if (dayPlan.value) return ''
   if (plan.value?.phase==='awaiting') return t('本轮已到计划时间，尚未确认完成。','The planned time has passed. Completion is unconfirmed.')
   if (plan.value?.phase==='cancelled') return t('原计划已取消或推迟。','The previous plan was cancelled or postponed.')
   if (plan.value?.completedAt) return t('本轮已重置，快去用 Codex 吧！个人额度以账号为准。','Reset recorded. Enjoy Codex! Check your account for your quota.')
@@ -101,7 +118,7 @@ const clockShare = computed(() => {
     ...times.value.filter(row=>row.id!==zone.value).map(row=>cityName(row.id)+' '+row.date+' '+row.time),
     stale.value ? t('来源延迟，请核对原文','Source delayed. Check the original post.') : ''].filter(Boolean).join(' · ')
   const last = latest.value ? latestTitle.value + ' ' + stamp(latest.value.at) + ' · ' + zonename.value : ''
-  return [stale.value?t('来源更新延迟','Updates delayed'):noTarget.value,last,plan.value?.phase==='awaiting'?resetNote.value:''].filter(Boolean).join(' · ')
+  return [stale.value?t('来源更新延迟','Updates delayed'):planSummary.value,last,plan.value?.phase==='awaiting'?resetNote.value:''].filter(Boolean).join(' · ')
 })
 const shareInstant = computed(()=>upcoming.value?Date.parse(plan.value.scheduledAt):
   latest.value && latest.value.basis!=='announcement'?latest.value.at:undefined)
@@ -110,6 +127,7 @@ const shareLabel = computed(()=>{
   return t('Codex 重置 · ','Codex reset · ')+targetLabel.value
 })
 const shareNote = computed(()=> {
+  if (dayPlan.value) return planSummary.value
   if (stale.value || upcoming.value || ['awaiting','cancelled'].includes(plan.value?.phase))return resetNote.value
   return noTarget.value + t('，个人额度以账号为准。','. Check your account for quota.')
 })
@@ -338,13 +356,15 @@ onUnmounted(() => {
             <p v-else-if="timer" class="cx-clock-state" role="status">
               <i aria-hidden="true"></i>{{stale?t('下次重置时间暂无法核实','Next reset time unavailable'):noTarget}}
             </p>
+            <p v-if="dayPlan" class="cx-clock-range">{{dayRange}}</p>
             <p v-if="latest" class="cx-clock-latest">
               {{latest.basis==='observed' ? t('上次实测','Last observed') : latestTitle}} <time :datetime="new Date(latest.at).toISOString()">{{stamp(latest.at)}}</time> · {{zonename}}
             </p>
             <p v-if="resetNote && (!upcoming || stale || !latest)" class="cx-clock-note">{{resetNote}}</p>
           </div>
           <div class="hero-more">
-            <button v-if="upcoming || plan?.phase==='awaiting' || plan?.phase==='cancelled'" class="read" @click="openDialog('post',plan.record)"><Surface kind="clear"/>{{t('查看计划原文','View plan')}}<ArrowUpRight :size="16"/></button>
+            <button v-if="dayPlan" class="read" @click="openDialog('post',dayPlan.record)"><Surface kind="clear"/>{{t('查看预告','View preview')}}<ArrowUpRight :size="16"/></button>
+            <button v-else-if="upcoming || plan?.phase==='awaiting' || plan?.phase==='cancelled'" class="read" @click="openDialog('post',plan.record)"><Surface kind="clear"/>{{t('查看计划原文','View plan')}}<ArrowUpRight :size="16"/></button>
             <button v-else-if="latest?.record" class="read" @click="openDialog('post',latest.record)"><Surface kind="clear"/>{{t('查看公告','View post')}}<ArrowUpRight :size="17"/></button>
             <a v-else-if="latest?.sourceUrl" class="read" :href="latest.sourceUrl" target="_blank" rel="noopener noreferrer"><Surface kind="clear"/>{{c('viewResetSource')}}<ArrowUpRight :size="17"/></a>
             <button v-else class="read" :disabled="loading" @click="refresh"><Surface kind="clear"/><RefreshCw :size="16"/>{{c('refreshShort')}}</button>
@@ -489,6 +509,7 @@ onUnmounted(() => {
       <h2 id="cx-dialog-title">{{dialogTitle}}</h2>
       <template v-if="modal==='post'">
         <time>{{detail.author}} · {{t('发布于 ','Published ')}}{{stamp(detail.postedAt)}} · {{zonename}}</time>
+        <p v-if="dayPlan?.record.id===detail.id">{{dayRange}}<br>{{t('按洛杉矶当地日期换算。Tibo 只说了“明天”，没有给出具体时刻或截止时间。','Converted from tomorrow in Los Angeles. Tibo gave no exact time or deadline.')}}</p>
         <p v-if="detail.scheduledAt">{{targetKind({...detail,record:detail})==='deadline'?t('最晚重置时间','Reset deadline'):c('plannedReset')}} · {{stamp(detail.scheduledAt)}} · {{zonename}}</p>
         <p v-if="detail.resetAt">{{c('resetBasis_actual')}} · {{stamp(detail.resetAt)}}</p>
         <p>{{displayText(detail,lang)}}</p>

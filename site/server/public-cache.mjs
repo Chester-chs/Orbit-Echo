@@ -19,7 +19,11 @@ export async function publicSummary(name, read, ttl, ctx, cache=globalThis.cache
     } catch { /* Keep serving the fresh result on a cache write error. */ }
     return value
   }
-  if (ctx?.waitUntil && cached?.value && age>=0 && age<(name==='services'?900:86400)*1000) {
+  if (cached?.value && age>=0 && age<(name==='services'?900:86400)*1000) {
+    // The first visitor after a quiet period should see the latest clock reading.
+    // Preserve the last good data on a timeout, including the original asOf.
+    if (name==='observations-v2') return update().catch(()=>cached.value)
+    if (!ctx?.waitUntil) return update()
     ctx.waitUntil(update().catch(()=>null))
     return cached.value
   }

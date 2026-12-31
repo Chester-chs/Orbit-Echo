@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {normalizeFeed} from '../../src/lib/domain.mjs'
 import {collectPosts} from '../src/codex/codex-data.mjs'
+import {resetHistory} from '../src/codex/history.mjs'
 import {displayPlan, resetClock, resolveResetTimeline, targetKind} from '../src/codex/reset-clock.mjs'
 
 const start = Date.parse('2026-12-28T00:00:00Z')
@@ -115,4 +116,47 @@ test('recorded early completion linked to the active plan takes precedence over 
 test('a partial post entry cannot hide a verified schedule from the full archive',()=>{
   const state=timeline([{...next,original:'',visibilityOnly:true}],hour,null,[next])
   assert.equal(read(state,hour+minute).time,'00:09:00')
+})
+
+test('a matching observed plan stops early without closing an unrelated countdown or replacing a newer proof',()=>{
+  const at=start+hour+2*minute
+  const feed=normalizeFeed({resets:[prior,next]},at)
+  const state=(id,measured,primary=null)=>{
+    const snapshot={...feed,observations:[{id,observedAt:iso(measured)}],resetConfirmation:primary}
+    return resolveResetTimeline(collectPosts(snapshot),snapshot.records,primary,at,resetHistory(snapshot,at))
+  }
+  assert.equal(state(next.id,hour+minute).plan.phase,'observed')
+  assert.equal(state(next.id,hour+minute).latest.at,start+hour+minute)
+  assert.equal(state(prior.id,hour+minute).plan.phase,'scheduled')
+  assert.equal(state(next.id,hour-minute).plan.phase,'scheduled')
+  assert.equal(state(next.id,hour+3*minute).plan.phase,'scheduled')
+  assert.equal(state(prior.id,0,proof(next,hour+minute)).latest.at,start+hour+minute)
+  assert.equal(state(next.id,hour+minute,proof(next,hour+2*minute)).latest.at,start+hour+minute)
+})
+
+test('a Pacific date-only reply crosses the year boundary, never starts a countdown and expires',()=>{
+  const reply=make('2138509638547222619','Tomorrow = Reset',0,{
+    category:'post',postedAt:'2026-12-31T05:36:44Z',isReply:true,replyingTo:'Cowsep',resetType:'unknown'
+  })
+  const at=Date.parse('2026-12-31T14:00:00Z')
+  const get=(post,when=at,extra=[])=>resolveResetTimeline([post,...extra],[],null,when)
+  const state=get(reply)
+  assert.equal(state.day.start,Date.parse('2026-12-31T08:00:00Z'))
+  assert.equal(state.day.end,Date.parse('2027-01-01T08:00:00Z'))
+  assert.equal(resetClock(state.plan,state.latest,at),null)
+  assert.equal(get(reply,state.day.end).day,null)
+  for (const patch of [{original:'Maybe a reset tomorrow?'},{original:'Reset tomorrow?'},
+    {original:'Database reset tomorrow'},{resetType:'banked'},{visibilityOnly:true},{textStatus:'missing'},
+    {url:'https://x.com/other/status/'+reply.id}])assert.equal(get({...reply,...patch}).day,null)
+  const newer=make('2138509638547222620','Reset complete.',0,{postedAt:'2026-12-31T13:00:00Z'})
+  assert.equal(get(reply,at,[newer]).day,null)
+  assert.equal(get(reply,at,[{...newer,original:'The reset is cancelled.'}]).day,null)
+})
+
+test('Pacific calendar windows track both DST transitions',()=>{
+  for(const [postedAt,length] of [['2026-03-07T17:00:00Z',23],['2026-10-31T17:00:00Z',25]]){
+    const row=make(prior.id,'We will reset again tomorrow.',0,{postedAt,category:'post'})
+    const {day}=resolveResetTimeline([row],[],null,Date.parse(postedAt))
+    assert.equal(day.end-day.start,length*hour)
+  }
 })

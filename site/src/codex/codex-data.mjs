@@ -30,10 +30,11 @@ export function createCodexLoader(request = fetch, storage) {
       const data = await readPublic(path, request)
       if (data?.status === 'demo' || data?.demo || !Array.isArray(data?.resets))
         throw new Error('Invalid public feed')
-      // A failed secondary history read must never erase the last chart sample or
-      // override a newer confirmation. Only the primary feed drives the timer.
+      // Keep the last verified measurements when a secondary read fails or a
+      // different edge returns an older snapshot. Never fabricate a confirmation.
       const prev=stored(cacheKey)?.payload
-      if (!Array.isArray(data.observations) && Array.isArray(prev?.observations)) {
+      if (Array.isArray(prev?.observations) && (!Array.isArray(data.observations) ||
+          Date.parse(data.observationsCheckedAt) < Date.parse(prev.observationsCheckedAt))) {
         data.observations=prev.observations
         data.observationsCheckedAt=prev.observationsCheckedAt
         data.observationsCached=true
