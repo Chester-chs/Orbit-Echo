@@ -116,9 +116,10 @@ export default {
   const minute=controller.cron==='* * * * *';
   const visitors=env.BARK_VISITORS_ENABLED==='true';
   if(minute&&visitors){
-   // Reserve the archive's normal ten-minute slot. Whichever scheduled check
-   // reads the timeline also processes it, sharing a persistent minute permit.
-   if(new Date(controller.scheduledTime??now).getUTCMinutes()%10!==0)observations=readResetObservations(env,{now,fetcher});
+   // Leave the timeline to the ten-minute archive around its slot, including the
+   // minute before it. Otherwise this check would always hold the shared permit.
+   // Whichever scheduled check reads the timeline also processes it.
+   if(![9,0].includes(new Date(controller.scheduledTime??now).getUTCMinutes()%10))observations=readResetObservations(env,{now,fetcher});
    primary=await discoverCodexReset(env,{now,fetcher});
    try{tweets=await discoverTiboPosts(env,{now,fetcher});}catch{console.error(JSON.stringify({event:'tweet_discovery_failed'}));}
   }

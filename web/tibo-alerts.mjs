@@ -70,7 +70,11 @@ export async function discoverTiboPosts(env,{now=Date.now(),fetcher=fetch,transl
   const state=await env.RADAR.get('public-v1','json')||{records:[],sources:[],history:[],baseline:now};
   const old=state.records||[],records=mergeRecords(old,posts).map(r=>({...r,firstSeenAt:r.firstSeenAt||iso(now)})).sort((a,b)=>Date.parse(b.postedAt)-Date.parse(a.postedAt)).slice(0,1000);
   // Health timestamps alone must not turn minute polling into 1,440 KV writes/day.
-  if(JSON.stringify(records)!==JSON.stringify(old)){
+  // Refresh them about every ten minutes, since this check normally holds the shared
+  // permits. Stay away from the archive's own write, which a cached read could undo.
+  const checkedAt=Date.parse((state.sources||[]).find(s=>s.name==='codexreset-feed')?.lastSuccessAt)||0;
+  const slot=new Date(now).getUTCMinutes()%10,due=results[0].status==='fulfilled'&&slot>=4&&slot<=8&&now-checkedAt>=570000;
+  if(due||JSON.stringify(records)!==JSON.stringify(old)){
    const ids=new Set(old.map(r=>r.id)),added=records.filter(r=>!ids.has(r.id)),sources=[...(state.sources||[])];
    results.forEach((r,i)=>{if(r.status!=='fulfilled')return;const name=i?'codexreset-archive':'codexreset-feed',health={name,status:'ok',checkedAt:iso(now),lastSuccessAt:iso(now)},index=sources.findIndex(s=>s.name===name);if(index<0)sources.push(health);else sources[index]=health;});
    try{const encoded=JSON.stringify({...state,records,sources,lastSuccessAt:iso(now),lastAttemptAt:iso(now)});if(new TextEncoder().encode(encoded).length>4000000)throw new Error('Snapshot too large');await env.RADAR.put('public-v1',encoded);if(added.length)log({event:'posts_updated',added:added.length,lagSeconds:Math.round((now-Math.max(...added.map(r=>Date.parse(r.postedAt))))/1000)});}catch{log({event:'posts_update_failed'});}

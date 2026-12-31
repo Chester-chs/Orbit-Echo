@@ -56,7 +56,7 @@ export function parseLatestAlert(json,{log=x=>console.log(JSON.stringify(x))}={}
  const url=identity(p.id,p.url);if(p.confirmation_url)identity(p.confirmation_url.match(/status\/(\d+)/)?.[1],p.confirmation_url);
  return {id:p.id,kind:p.kind,state:p.state,sourceAt:iso(p.source_at),url,summary:entities(p.summary),observationMessage:p.observation_message?entities(p.observation_message):'',confirmationSource:p.confirmation_source,observedAt:p.observed_at?iso(p.observed_at):null,confirmedAt:p.confirmed_at?iso(p.confirmed_at):null,confirmationUrl:p.confirmation_url||null};
 }
-export async function fetchCodexReset(path,{fetcher=fetch,now=Date.now()}={}){
+export async function fetchCodexReset(path,{fetcher=fetch,now=Date.now(),ttl=60000}={}){
  if(!['/api/feed','/api/forecast','/api/timeline','/tibo/x'].includes(path))throw new Error('Unsupported codex-reset endpoint');
  let cache=caches.get(fetcher);if(!cache){cache=new Map();caches.set(fetcher,cache);}const entry=cache.get(path);
  if(entry&&now<entry.expires&&now>=entry.at)return structuredClone(await entry.promise);
@@ -64,5 +64,5 @@ export async function fetchCodexReset(path,{fetcher=fetch,now=Date.now()}={}){
   const r=await fetcher(CODEX_RESET+path,{headers:{'User-Agent':CODEX_RESET_UA},signal:AbortSignal.timeout(15000),redirect:'manual'});
   if(!r.ok){const error=new Error('HTTP '+r.status);if(r.status===429){const raw=r.headers.get('Retry-After'),delay=/^\d+$/.test(raw||'')?Number(raw)*1000:Date.parse(raw)-now;error.retryAt=now+Math.min(86400000,Math.max(60000,Number.isFinite(delay)?delay:60000));const active=cache.get(path);if(active)active.expires=error.retryAt;}throw error;}if(Number(r.headers.get('Content-Length'))>3000000)throw new Error('Response too large');
   let size=0,body='';const decoder=new TextDecoder();for await(const chunk of r.body){size+=chunk.byteLength;if(size>3000000)throw new Error('Response too large');body+=decoder.decode(chunk,{stream:true});}body+=decoder.decode();return path==='/tibo/x'?body:JSON.parse(body);
- })();cache.set(path,{at:now,expires:now+60000,promise});return structuredClone(await promise);
+ })();cache.set(path,{at:now,expires:now+ttl,promise});return structuredClone(await promise);
 }

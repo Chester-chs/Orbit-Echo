@@ -94,7 +94,10 @@ async function replayTick(env,sent,{now=timelineClock,posts=[rollout,pastPreview
   if(path==='/api/forecast')return Response.json({latest_alert:alert})
   return new Response('not available',{status:503})
  }
- await worker.scheduled({cron},env,{}, {now,fetcher,send})
+ // The real reading arrived in minute nine, which now belongs to the archive slot.
+ // These replays test what happens to a reading. The slot has its own test below.
+ const scheduledTime=Math.floor(now/60000)%10===9?now-60000:now
+ await worker.scheduled({cron,scheduledTime},env,{}, {now,fetcher,send})
  if(env.BARK_QUEUE?.messages.length){
   const messages=env.BARK_QUEUE.messages.splice(0).map(({body})=>({body,ack(){},retry(){}}))
   await consumeBarkBatch({messages},env,{now,send})
@@ -563,3 +566,49 @@ for(const queue of [false,true]){
   assert.deepEqual(sent.slice(2).map(j=>[j.kind,j.event.id]),[['reminder',global.id]]);
  });
 }
+
+test('cron jitter never skips a minute, and the archive still gets its timeline slot',async()=>{
+ const e=await setup(),start=Date.parse('2026-10-17T16:00:00Z'),calls=[],quiet=()=>{}
+ const fetcher=async url=>{
+  calls.push([url,clock])
+  if(url.endsWith('/api/feed'))return Response.json(feed([record('Working on something fun.',undefined,undefined,{kind:'other'})],[],clock))
+  if(url.endsWith('/api/timeline'))return Response.json({updated_at:iso(clock),events:[announced]})
+  if(url.endsWith('/api/forecast'))return Response.json({latest_alert:null})
+  return new Response('unavailable',{status:503})
+ }
+ let clock=start
+ const runs=[],healthWrites=[],put=e.RADAR.put
+ e.RADAR.put=async(...args)=>{if(minuteRun)healthWrites.push(new Date(clock).getUTCMinutes()%10);return put(...args)}
+ let minuteRun=false
+ // The live offsets: archive at :04, minute check at :36, each a little early or late.
+ for(let m=0;m<30;m++){
+  if(m%10===0)runs.push({cron:'*/10 * * * *',at:start+m*60000+4000,drift:400})
+  runs.push({cron:'* * * * *',at:start+m*60000+36000,drift:m%2?418:676})
+ }
+ const warn=console.warn;console.warn=quiet
+ try{for(const run of runs){clock=run.at+run.drift;minuteRun=run.cron==='* * * * *';await worker.scheduled({cron:run.cron,scheduledTime:run.at},e,{}, {now:clock,fetcher,send:()=>assert.fail('Nothing to send')})}}
+ finally{console.warn=warn}
+ const times=path=>calls.filter(([url])=>url==='https://codex-reset.com'+path).map(([,at])=>at)
+ for(const path of ['/api/feed','/tibo/x','/api/forecast','/api/timeline']){
+  const all=times(path);assert.ok(all.slice(1).every((t,i)=>t-all[i]>=55000),path+' keeps its spacing')
+ }
+ assert.ok(times('/api/feed').length>=29,'every minute reads new posts')
+ assert.equal(times('/api/timeline').filter(t=>(t-start)%600000<10000).length,3,'every archive run reads the timeline')
+ assert.ok(times('/api/timeline').slice(1).every((t,i,all)=>t-times('/api/timeline')[i]<=93000),'completions are never more than about ninety seconds apart')
+ assert.ok(e.writes<=9,'health updates stay far below the free KV budget: '+e.writes)
+ assert.deepEqual(healthWrites,[4,4],'one health write per later ten minutes, away from the archive')
+ const health=name=>Date.parse(e.kv.sources.find(s=>s.name===name).lastSuccessAt)
+ assert.ok(clock-health('codexreset-feed')<=11*60000)
+ assert.ok(clock-health('codexreset-timeline')<=11*60000)
+})
+test('the source permit accepts an early minute, refuses overlap and obeys Retry-After',async()=>{
+ const {readProvider}=await import('../web/provider-budget.mjs'),e=await setup();let calls=0
+ const fetcher=async()=>{calls++;return Response.json({ok:calls})}
+ assert.equal((await readProvider(e,'/api/feed',{now:NOW,fetcher})).ok,1)
+ await assert.rejects(readProvider(e,'/api/feed',{now:NOW+30000,fetcher}),{code:'minute_budget'})
+ assert.equal((await readProvider(e,'/api/feed',{now:NOW+59742,fetcher})).ok,2,'fresh data, not the cached copy')
+ const busy=async()=>{calls++;return new Response('busy',{status:429,headers:{'Retry-After':'300'}})}
+ await assert.rejects(readProvider(e,'/api/feed',{now:NOW+120000,fetcher:busy}))
+ await assert.rejects(readProvider(e,'/api/feed',{now:NOW+120000+299000,fetcher}),{code:'minute_budget'})
+ assert.equal((await readProvider(e,'/api/feed',{now:NOW+120000+300000,fetcher})).ok,4)
+})
