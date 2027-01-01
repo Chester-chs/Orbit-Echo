@@ -33,7 +33,8 @@ const labels = computed(() => ({
   scheduled: t('重置计划','Scheduled reset'), forecastSignal: t('重置相关','Reset related'),
   post: t('其他动态','Other post')
 }))
-const label = row => timeline.value.day?.record.id === row.id ? t('重置预告','Reset preview')
+const label = row => timeline.value.plan?.clockAnchor && timeline.value.plan.record.id===row.id ? t('重置计划','Scheduled reset')
+  : (timeline.value.day?.record.id === row.id || timeline.value.plan?.clockAnchor?.id===row.id) ? t('重置预告','Reset preview')
   : timeline.value.estimate?.record.id === row.id ? t('重置跟帖','Reset update')
   : labels.value[row.resetTypes?.length > 1 ? 'mixed' : row.type] || labels.value.post
 const tag = row => ({automatic:'project',banked:'access',scheduled:'model',forecastSignal:'feature'})[row.type]
@@ -197,7 +198,14 @@ const filters = computed(() => [
   ['forecastSignal', t('重置相关','Related')], ['post', t('其他动态','Other')]
 ])
 const query = ref(''), filter = ref('all'), limit = ref(6)
-const indexed = computed(() => indexPosts(posts.value, zone.value))
+// Keep the two original posts intact. Search and the reset filter should
+// nevertheless show the clock as a plan, never as an ordinary update.
+const indexed = computed(() => {
+  const current=timeline.value.plan
+  if(!current?.clockAnchor)return indexPosts(posts.value,zone.value)
+  return indexPosts(posts.value.map(row=>row.id===current.record.id
+    ? {...row,type:'scheduled',scheduledAt:current.scheduledAt} : row),zone.value)
+})
 const filtered = computed(() => filterPosts(indexed.value, filter.value, query.value))
 watch([filter, query], () => { limit.value = 6 })
 
@@ -519,7 +527,7 @@ onUnmounted(() => {
             <span class="tag" :class="tag(row)">{{label(row)}}</span>
             <time :datetime="row.postedAt">{{stamp(row.postedAt)}} · {{zonename}}</time>
           </div>
-          <p>{{displayText(row,lang)}}</p>
+          <p>{{displayText(row,lang)}}<span v-if="timeline.plan?.clockAnchor && timeline.plan.record.id===row.id"> · {{stamp(timeline.plan.scheduledAt)}} · {{zonename}}</span></p>
         </div>
         <a class="ext" :href="row.url" :aria-label="t('在 X 查看原文 ','Open on X ')+stamp(row.postedAt)" target="_blank" rel="noopener noreferrer"><ArrowUpRight :size="19"/></a>
       </article>
@@ -550,8 +558,14 @@ onUnmounted(() => {
       <template v-if="modal==='post'">
         <time>{{detail.author}} · {{t('发布于 ','Published ')}}{{stamp(detail.postedAt)}} · {{zonename}}</time>
         <p v-if="dayPlan?.record.id===detail.id">{{dayRange}}<br>{{t('按洛杉矶当地日期换算。Tibo 只给了日期，没有给出具体时刻或截止时间。','Converted from the date in Los Angeles. Tibo gave no exact time or deadline.')}}</p>
+        <template v-if="timeline.plan?.clockAnchor && [timeline.plan.record.id,timeline.plan.clockAnchor.id].includes(detail.id)">
+          <p>{{t('计划重置时间','Scheduled for')}} · {{stamp(timeline.plan.scheduledAt)}} · {{zonename}}</p>
+          <p>{{t('根据 Tibo 的日期预告和后续钟点换算。','Based on Tibo’s date announcement and follow-up time.')}}</p>
+          <a class="cx-link" :href="timeline.plan.clockAnchor.url" target="_blank" rel="noopener noreferrer">{{t('日期预告','Date announcement')}} ↗</a>
+          <a class="cx-link" :href="timeline.plan.record.url" target="_blank" rel="noopener noreferrer"> {{timeline.plan.record.original}} ↗</a>
+        </template>
         <p v-if="timeline.estimate?.record.id===detail.id">{{t('预计约','Expected around')}} {{stamp(timeline.estimate.scheduledAt)}} · {{zonename}}<br>{{t('按这条跟帖的发布时间加 '+timeline.estimate.minutes+' 分钟推算，不是官方给出的准确时间。','Counted '+timeline.estimate.minutes+' minutes from the time of this reply. Not an exact time from Tibo.')}}</p>
-        <p v-if="detail.scheduledAt">{{targetKind({...detail,record:detail})==='deadline'?t('最晚重置时间','Reset deadline'):c('plannedReset')}} · {{stamp(detail.scheduledAt)}} · {{zonename}}</p>
+        <p v-if="detail.scheduledAt && !(timeline.plan?.clockAnchor && timeline.plan.record.id===detail.id)">{{targetKind({...detail,record:detail})==='deadline'?t('最晚重置时间','Reset deadline'):c('plannedReset')}} · {{stamp(detail.scheduledAt)}} · {{zonename}}</p>
         <p v-if="detail.resetAt">{{c('resetBasis_actual')}} · {{stamp(detail.resetAt)}}</p>
         <p>{{displayText(detail,lang)}}</p>
         <p v-if="lang==='zh' && detail.original && !displayText(detail,lang).includes(detail.original)" lang="en" class="cx-original">{{detail.original}}</p>

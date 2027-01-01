@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {contextualCountdown,resetEstimate,retainShortContext,settlePlan} from '../src/lib/reset-context.mjs'
+import {contextualCountdown,resetEstimate,retainShortContext,settlePlan,withClockPlan} from '../src/lib/reset-context.mjs'
 import {announcedDay,annotateResetPlan,completionPlanId,getResetPlanState,resetEvidence} from '../src/lib/reset-plan.mjs'
 
 // Real posts from 25 and 26 December 2026. Only the clock is injected.
@@ -146,6 +146,40 @@ test('an announced day survives a different reset that finishes first',()=>{
  const next=at('2026-12-31T20:00:00Z')
  assert.equal(announcedDay(rows,resetEvidence(rows,observed(today.id,'2026-12-31T19:00:00Z'),next),next),null)
 })
+test('date plus clock: Tibo timezone, midnight, DST, order and unrelated text',()=>{
+ const day=post('Tomorrow = Reset','2026-12-31T05:36:44Z',{id:'2138509638547222619',isReply:true,replyingTo:'Cowsep'})
+ const clock=short('5pm PST','2026-12-31T22:10:14Z',{id:'2138759663550452084'})
+ const when=at('2027-01-01T00:32:00Z')
+ const read=(rows,n=when,proof=null)=>withClockPlan(getResetPlanState(rows,n,proof),rows,proof,n)
+ for(const rows of [[day,clock],[clock,day],[clock,day,clock]]){
+  const result=read(rows)
+  assert.equal(result.scheduledAt,'2027-01-01T01:00:00.000Z')
+  assert.equal(result.phase,'scheduled')
+  assert.equal(result.remainingMs,28*60000)
+  assert.equal(read(rows,at('2027-01-01T01:00Z')).phase,'awaiting')
+  assert.equal(read(rows,at('2027-01-01T01:00Z')).completedAt,null)
+  assert.equal(read(rows,when,observed(day.id,'2027-01-01T00:30:00Z')).phase,'observed')
+ }
+ assert.equal(read([clock]),null)
+ assert.equal(read([{...day,visibilityOnly:true},clock]),null)
+ for(const original of ['5pm PST?','maybe 5pm','meet at 5pm','5pm PST or 6pm','5pm 😂','13pm','00pm','25:00','5:60pm','5pm XYZ','@someone 5pm','4am PST','5']){
+  assert.equal(read([day,{...clock,original}]),null,original)
+ }
+ for(const extra of [{isQuote:true},{isReply:true,replyingTo:'somebody'},{textSource:'https://example.com'},{url:'https://x.com/other/status/'+clock.id},{resetType:'banked'}]){
+  assert.equal(read([day,{...clock,...extra}]),null)
+ }
+ for(const [original,target] of [['5pm','01:00'],['5:30 PM PT','01:30'],['17:30 PST','01:30'],['01:00 UTC','01:00'],['at 5pm PST.','01:00']]){
+  assert.equal(read([day,{...clock,original}]).scheduledAt,'2027-01-01T'+target+':00.000Z',original)
+ }
+ const summer=post('Tomorrow = Reset','2026-07-03T18:00Z')
+ for(const [original,expected] of [['5pm PT','00:00'],['5pm','00:00'],['5pm PDT','00:00'],['5pm PST','01:00']]){
+  assert.equal(read([summer,short(original,'2026-07-04T16:00Z')],at('2026-07-04T18:00Z')).scheduledAt,'2026-07-05T'+expected+':00.000Z')
+ }
+ for(const [posted,clockText] of [['2027-03-13T21:00Z','2:30am PT'],['2026-10-31T17:00Z','1:30am PT']]){
+  assert.equal(read([post('Tomorrow = Reset',posted),short(clockText,at(posted)+60000)],at(posted)+120000),null)
+ }
+})
+
 test('day announcements follow the Pacific calendar across daylight saving and the new year',()=>{
  const window=(text,time)=>{const row=post(text,time);const found=announcedDay([row],[],at(time)+1000);return found&&[found.start,found.end].map(n=>new Date(n).toISOString())}
  assert.deepEqual(window('Tomorrow = Reset','2026-12-31T05:36:44Z'),['2026-12-31T08:00:00.000Z','2027-01-01T08:00:00.000Z'])

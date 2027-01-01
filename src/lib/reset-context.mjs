@@ -1,4 +1,4 @@
-import {announcedDay,classifyTiboPost,interpretResetDirective,provesEarlier,resetEvidence} from './reset-plan.mjs'
+import {announcedDay,classifyTiboPost,clockInDay,interpretResetDirective,provesEarlier,resetEvidence} from './reset-plan.mjs'
 
 // Tibo often gives the final minutes in a reply such as "You have 10 mins".
 // Such a line means nothing alone. It counts only next to an announced reset
@@ -95,7 +95,51 @@ function signal(row, now) {
 // Keep a few recent short lines between independent feed and archive reads. They
 // stay visibilityOnly and never enter history, totals or completion checks.
 export function retainShortContext(row, now) {
-  return now - dateOf(row) < KEEP && !!signal(row, now)
+  return now - dateOf(row) < KEEP && !!signal(row, now) ||
+    (dateOf(row) <= now && now - dateOf(row) < 8*24*HOUR && clockPost(row))
+}
+
+// Only an unquoted clock from Tibo can refine a previously announced day.
+// Mirror context stays display-only for all other classifiers and statistics.
+function clockPost(row) {
+  return canonical(row) && (sources.has(row.textSource) || row.textStatus==='verified') &&
+    !card(row) && !row.isQuote && (!row.isReply || row.replyingTo==='thsottiaux') &&
+    (!row.replyingTo || row.replyingTo==='thsottiaux') &&
+    typeof row.original==='string' && row.original.length<=40 &&
+    /^(?:at\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*(?:PST|PDT|PT|UTC|GMT)?[.!]?$/i.test(row.original.trim())
+}
+
+// Resolve from the complete snapshot, not the order posts reached the worker.
+// Keep the preview ID stable when a newer clock corrects the previous time.
+export function withClockPlan(plan,records,confirmation,now) {
+  const clocks=records.filter(r=>dateOf(r)<=now && now-dateOf(r)<8*24*HOUR && clockPost(r))
+    .sort((a,b)=>dateOf(b)-dateOf(a)||b.id.localeCompare(a.id))
+  if(!clocks.length)return plan
+  const rows=records.filter(r=>!card(r))
+  const evidence=resetEvidence(rows,confirmation,now)
+  const day=announcedDay(rows,[],now,24*HOUR)
+  if(!day || day.record.isQuote || (plan && dateOf(plan.record)>=dateOf(day.record)))return plan
+  for(const record of clocks){
+    const at=dateOf(record)
+    if(at<=dateOf(day.record))break
+    if(record.isReply && ![day.record.id,day.record.conversationId].filter(Boolean)
+      .some(id=>id===record.inReplyToId||id===record.conversationId))continue
+    const target=clockInDay(record.original,day)
+    if(target===null)continue
+    if(target<=at)return plan
+    if(rows.some(r=>canonical(r)&&dateOf(r)>at&&dateOf(r)<=now&&
+      !r.isReply&&holdBack.test(String(r.original||'').trim().replace(/[.!]+$/,''))))return plan
+    const proof=evidence.filter(e=>e.at>=dateOf(day.record) &&
+      (e.at>=day.start || !provesEarlier(e,day.record,rows))).sort((a,b)=>a.at-b.at)[0]
+    const completedAt=proof?.at??null
+    if(now-target>=24*HOUR)return plan
+    return {record,clockAnchor:day.record,scheduledAt:new Date(target).toISOString(),
+      phase:proof?(confirmation?.confirmationSource==='tibo_confirmed'?'completed':'observed'):
+        now>=target?'awaiting':'scheduled',
+      completedAt,remainingMs:proof?0:Math.max(0,target-now),approximate:false,before:false,
+      showCard:!proof||now-completedAt<HOUR,observation:proof?confirmation:null}
+  }
+  return plan
 }
 
 // A recent post can promise a reset without any date: "We'll reset limits soon".
@@ -213,6 +257,7 @@ export function resetEstimate(records, plan, confirmation, now) {
     if (settledAt(evidence, found.start, anchor.record, rows)) continue
     const {row, minutes, target} = found.current
     return {record:row, anchor:anchor.record, source:anchor.kind, minutes, scheduledAt:new Date(target).toISOString(),
+      ...(plan?.clockAnchor?{clockAnchorId:plan.clockAnchor.id}:{}),
       originalTarget:anchor.scheduledAt || null, window:anchor.window ? {start:anchor.window.start, end:anchor.window.end} : null,
       startedAt:new Date(found.began).toISOString()}
   }

@@ -1,6 +1,6 @@
 import {latestResetInfo} from '../../../src/lib/latest-reset.mjs'
 import {announcedDay, getResetPlanState, formatPlanCountdown, preferResetConfirmation, resetEvidence} from '../../../src/lib/reset-plan.mjs'
-import {resetEstimate, settlePlan} from '../../../src/lib/reset-context.mjs'
+import {resetEstimate, settlePlan, withClockPlan} from '../../../src/lib/reset-context.mjs'
 
 const HOUR = 3600000
 const DAY = 24 * HOUR
@@ -46,9 +46,9 @@ export function resolveResetTimeline(posts, records, confirmation, now, groups =
     plan = {...plan,phase:'completed',completedAt:latest.at,confirmation:latest.record,remainingMs:0}
   }
   // The same rules decide the Bark reminder and this countdown.
-  plan = settlePlan(plan, rows, proof, now)
+  plan = settlePlan(withClockPlan(plan, rows, proof, now), rows, proof, now)
   const estimate = resetEstimate(rows, plan, proof, now)
-  return {latest, plan, estimate, day:announcedDay(rows, resetEvidence(rows,proof,now), now)}
+  return {latest, plan, estimate, day:plan?.clockAnchor?null:announcedDay(rows, resetEvidence(rows,proof,now), now)}
 }
 
 // The shared parser sets approximate both for relative times ("in 10 min")

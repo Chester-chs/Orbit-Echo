@@ -189,11 +189,11 @@ const globalNotice=alias=>`COALESCE(json_extract(${alias}.payload,'$.noticeScope
 // A reply can move the expected reset far ahead of the original deadline. It shares
 // the original reminder's key, so a revised estimate, a later cron or a redelivered
 // queue message cannot create a second reminder for this round.
-export const roundKey=hint=>'reminder:'+(hint.originalTarget||'day:'+hint.anchor.id);
+export const roundKey=hint=>'reminder:'+(hint.clockAnchorId?'day:'+hint.clockAnchorId:hint.originalTarget||'day:'+hint.anchor.id);
 async function scheduleCountdown(db,hint,now){
  const {record,anchor,minutes,scheduledAt,startedAt}=hint,key=roundKey(hint),at=Date.parse(record.postedAt);
  if(!(at<=now&&Date.parse(scheduledAt)>now))return;
- const data={id:record.id,planId:anchor.id,contextual:true,scheduledAt,minutes,startedAt,postedAt:record.postedAt,quote:Array.from(record.original||'').slice(0,200).join('')};
+ const data={id:record.id,planId:anchor.id,clockAnchorId:hint.clockAnchorId,contextual:true,scheduledAt,minutes,startedAt,postedAt:record.postedAt,quote:Array.from(record.original||'').slice(0,200).join('')};
  await db.prepare(`INSERT INTO bark_events(recipient,event_key,kind,payload,state,available,created,updated)
   SELECT s.device_hash,?,'reminder',?,'pending',?,?,? FROM bark_subscriptions s
   JOIN bark_control c ON c.id=s.device_hash
@@ -213,6 +213,7 @@ async function scheduleCountdown(db,hint,now){
       OR (bark_events.state='cancelled' AND json_extract(bark_events.payload,'$.id')=json_extract(excluded.payload,'$.id'))))
     -- An earlier countdown passed without a reset. A new one, started well after it, is news again.
     OR (bark_events.state IN('sent','unknown','failed') AND json_extract(bark_events.payload,'$.contextual')=1
+      AND json_extract(excluded.payload,'$.clockAnchorId') IS NULL
       AND (julianday(json_extract(excluded.payload,'$.startedAt'))-julianday(json_extract(bark_events.payload,'$.scheduledAt')))*1440>45))`)
   .bind(key,JSON.stringify(data),now,now,now,at,at,key,record.id,scheduledAt,at-60000,now-3600000,scheduledAt).run();
 }
@@ -224,7 +225,8 @@ export async function scheduleExtras(db,state,plan,now){
  if(!plan||plan.phase!=='scheduled'||isCard(plan.record))return;
  const target=Date.parse(plan.scheduledAt);
  if(target<=now||target-now>3600000)return;
- const data={id:plan.record.id,scheduledAt:plan.scheduledAt,before:plan.before,approximate:plan.approximate};
+ const data={id:plan.record.id,scheduledAt:plan.scheduledAt,before:plan.before,approximate:plan.approximate,clockAnchorId:plan.clockAnchor?.id};
+ const key=plan.clockAnchor?'reminder:day:'+plan.clockAnchor.id:'reminder:'+plan.scheduledAt;
  const posted=Date.parse(plan.record.postedAt),brief=target-posted<=31*60000;
  // A plan delivered inside the selected window already acts as its own reminder.
  await db.prepare("INSERT INTO bark_events(recipient,event_key,kind,payload,state,available,created,updated) "+
@@ -238,8 +240,10 @@ export async function scheduleExtras(db,state,plan,now){
  "AND NOT (? AND EXISTS(SELECT 1 FROM bark_events f WHERE f.recipient=s.device_hash AND f.kind IN ('reminder','alert','reset') AND f.state IN ('sent','sending','unknown') AND f.updated>=? AND "+globalNotice('f')+" AND "+finalNotice('f','?')+")) "+
  // An estimate that expired or was rejected before it could be sent must not silence the original reminder.
  "ON CONFLICT(recipient,event_key) DO UPDATE SET payload=excluded.payload,state='pending',code=NULL,attempts=0,available=excluded.available,updated=excluded.updated "+
- "WHERE bark_events.state IN('cancelled','failed') AND json_extract(bark_events.payload,'$.contextual')=1")
- .bind('reminder:'+plan.scheduledAt,JSON.stringify(data),now,now,now,target,now,plan.scheduledAt,plan.scheduledAt,target,brief?1:0,posted-3600000,plan.scheduledAt).run();
+ "WHERE (bark_events.state IN('cancelled','failed') AND json_extract(bark_events.payload,'$.contextual')=1) "+
+ "OR (json_extract(excluded.payload,'$.clockAnchorId') IS NOT NULL AND bark_events.state IN('pending','retry','cancelled','failed') "+
+ "AND json_extract(bark_events.payload,'$.contextual') IS NOT 1 AND (json_extract(bark_events.payload,'$.scheduledAt')!=json_extract(excluded.payload,'$.scheduledAt') OR json_extract(bark_events.payload,'$.id')!=json_extract(excluded.payload,'$.id')))")
+ .bind(key,JSON.stringify(data),now,now,now,target,now,plan.scheduledAt,plan.scheduledAt,target,brief?1:0,posted-3600000,plan.scheduledAt).run();
 }
 export function due(row,plan,now){
  const remaining=Date.parse(row.event.scheduledAt)-now;

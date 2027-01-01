@@ -4,7 +4,7 @@ import {selectObservations,linkObservations} from '../backend/reset-observations
 import {mergeRecords} from '../backend/sources.mjs';
 import {isCard} from './benefits.mjs';
 import {readProvider} from './provider-budget.mjs';
-import {resetEstimate,settlePlan} from '../src/lib/reset-context.mjs';
+import {resetEstimate,settlePlan,withClockPlan} from '../src/lib/reset-context.mjs';
 import {tiboContext} from './tibo-alerts.mjs';
 export const ALERT_KEY=a=>`alert:${a.id}:${a.kind}:${a.state}`;
 export function validAlertAt(a,now,baseline=0){const at=resetEvidenceAt(a);const type=a?.kind==='reset'&&a.state==='confirmed'||a?.kind==='tweet'&&['plan','commitment','completed'].includes(a.tweetClass)&&(a.tweetClass!=='plan'||Date.parse(a.scheduledAt)>now);return Boolean(type&&Number.isFinite(at)&&at>baseline&&at<=now&&now-at<21600000);}
@@ -19,7 +19,11 @@ export async function discoverCodexReset(env,{now=Date.now(),fetcher=fetch}={}){
 
 // A measurement can be attached to "It is time" instead of the plan it completed.
 function repliedPlanId(proof,records=[],now){
- const rows=records.filter(r=>!isCard(r)),plan=getResetPlanState(rows,now,proof),closed=settlePlan(plan,rows,proof,now);
+ const rows=records.filter(r=>!isCard(r)),plan=getResetPlanState(rows,now,proof);
+ const clock=withClockPlan(plan,rows,null,now);
+ if(clock?.clockAnchor && resetEvidenceAt(proof)>=Date.parse(clock.record.postedAt) &&
+  [clock.record.id,clock.clockAnchor.id,clock.clockAnchor.conversationId].includes(proof.id))return clock.clockAnchor.id;
+ const closed=settlePlan(plan,rows,proof,now);
  if(closed===plan)return;
  // A reading long after the replied time may be a further reset, so it stays unassigned.
  const hint=resetEstimate(rows,plan,null,now);
@@ -75,10 +79,12 @@ export async function discoverObservedReset(env,readings,{now,state,posts,primar
   row.category==='post'&&row.resetType==='unknown'&&row.explicitResetClaim===true
    ?{...row,category:'reset',resetType:'automatic'}:row);
  const byId=new Map(records.map(r=>[r.id,r]));
- const plan=getResetPlanState(records.filter(r=>!isCard(r)),now);
+ const global=records.filter(r=>!isCard(r));
+ const plan=withClockPlan(getResetPlanState(global,now),global,null,now);
  for(const row of linkObservations(readings,announcements)){
   const at=Date.parse(row.observedAt),record=byId.get(row.id);
-  if(record&&(isCard(record)||record.visibilityOnly||Date.parse(record.postedAt)>at))continue;
+  const linkedClock=plan?.clockAnchor && plan.record.id===row.id;
+  if(record&&(isCard(record)||(record.visibilityOnly&&!linkedClock)||Date.parse(record.postedAt)>at))continue;
   if(row.sourcePostId&&isCard(byId.get(row.sourcePostId)||{}))continue;
   if(plan?.phase==='cancelled'&&[row.id,row.sourcePostId].includes(plan.record.id))continue;
   // A delayed timeline may repeat yesterday's observation while the latest

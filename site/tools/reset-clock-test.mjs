@@ -215,6 +215,33 @@ try {
   assert.match(await card.innerText(),/原预告/)
   await view.context().close()
  }
+ {
+  // The clock was a separate, display-only post. Neither post alone is a timed plan.
+  const preview=context('2138509638547222619','Tomorrow = Reset','2026-12-31T05:36:44Z',{visibilityOnly:false,isReply:true,replyingTo:'Cowsep'})
+  const clock=context('2138759663550452084','5pm PST','2026-12-31T22:10:14Z')
+  const {view,card,state,reload}=await day([clock],'2027-01-01T00:50:00Z',{width:390})
+  assert.equal(await card.locator('.cx-clock-target').count(),0)
+  state.posts=[clock,preview]
+  await reload()
+  assert.equal(await card.locator('.cx-hms').textContent(),'00:10:00')
+  assert.match(await card.innerText(),/2027\/01\/01 01:00/)
+  await card.locator('button.read').click()
+  const modal=view.locator('.cx-panel dialog[open]')
+  await modal.waitFor()
+  for(const post of [preview,clock])assert.ok(await modal.locator('a[href="'+post.url+'"]').count())
+  await view.keyboard.press('Escape')
+  await view.locator('.cx-times button').last().click()
+  await view.locator('.language button:last-child').click()
+  assert.match(await card.innerText(),/2027\/01\/01 09:00/)
+  await view.clock.fastForward(10*minute)
+  assert.equal(await card.locator('.cx-clock-target').count(),0)
+  assert.match(await card.innerText(),/unconfirmed/i)
+  assert.doesNotMatch(await card.innerText(),/enjoy codex/i)
+  state.resetConfirmation={...proof(preview,0),sourceAt:'2027-01-01T01:00:00Z',observedAt:'2027-01-01T01:00:00Z'}
+  await reload()
+  assert.match(await card.innerText(),/enjoy codex/i)
+  await view.context().close()
+ }
  assert.deepEqual(errors,[])
  console.log('Passed automatic plan refresh, countdown, zero, elapsed, early observation, cache, language and zone changes, and replies that move the estimate.')
 }finally{

@@ -75,6 +75,71 @@ function replay(e,items,{seen={},alert=()=>null,offline=()=>false,outcome=()=>'s
 const kinds=sent=>sent.map(s=>s.kind)
 const reminders=sent=>sent.filter(s=>s.kind==='reminder')
 
+// The 22:10 post arrived through radar_context with no reset keyword.
+const newYear=tweet('Tomorrow = Reset','2138509638547222619','2026-12-31T05:36:44.000Z',
+ {kind:'other',is_reply:true,replying_to:'Cowsep',conversation_id:'2138488687654748540'})
+const clockOnly=context('5pm PST','2138759663550452084','2026-12-31T22:10:14.000Z')
+const changedClock=context('5:30pm PST','2138759663550452184','2026-12-31T22:25:00.000Z')
+for(const queue of [false,true]){
+ const path=queue?'queue':'direct'
+ test(path+': New Year clock joins the preview even if delayed, one plan, one reminder and one completion',async()=>{
+  for(const reverse of [false,true]){
+   const e=await setup({queue})
+   const when=at('2027-01-01T01:02:00Z')
+   const r=replay(e,[clockOnly,newYear],{seen:{[clockOnly.id]:at('2026-12-31T22:12:36Z'),
+     [newYear.id]:at(reverse?'2026-12-31T22:14:00Z':newYear.at)},
+     alert:now=>now>=when?measured(newYear.id,iso(when)):null})
+   for(const clock of ['2026-12-31T22:13Z','2026-12-31T22:14Z','2026-12-31T22:15Z',
+    '2027-01-01T00:49Z','2027-01-01T00:50Z','2027-01-01T00:51Z','2027-01-01T01:00Z'])await r.tick(clock)
+   assert.deepEqual(r.sent.map(x=>[x.kind,x.target]),[['alert','01:00:00'],['reminder','01:00:00']])
+   assert.equal(r.sent[0].event.tweetClass,'plan')
+   assert.equal(r.sent[0].event.scheduledAt,'2027-01-01T01:00:00.000Z')
+   assert.equal(r.sent[1].at,'00:50')
+   await r.tick(when)
+   await r.tick(when+MINUTE)
+   assert.deepEqual(kinds(r.sent),['alert','reminder','alert'])
+   assert.equal(r.sent[2].event.state,'confirmed')
+  }
+ })
+ test(path+': a live clock recovered after deployment gets only its due reminder, never a catch-up post',async()=>{
+  for(const [options,count] of [[{leadMinutes:10},1],[{leadMinutes:0},0]]){
+   const e=await setup({queue,options}),r=replay(e,[newYear,clockOnly])
+   await r.tick('2027-01-01T00:23Z')
+   assert.deepEqual(r.sent,[])
+   await r.tick('2027-01-01T00:50Z')
+   await r.tick('2027-01-01T00:51Z')
+   assert.equal(reminders(r.sent).length,count)
+   assert.equal(r.sent.length,count)
+  }
+  for(const rows of [[newYear,clockOnly],[clockOnly],[newYear]]){
+   const e=await setup({queue}),r=replay(e,rows)
+   await r.tick('2027-01-01T01:01Z')
+   assert.deepEqual(r.sent,[])
+  }
+ })
+ test(path+': clock correction replaces the old target, never revives a sent reminder for this round',async()=>{
+  for(const late of [false,true]){
+   const changed=late?{...changedClock,at:'2027-01-01T00:52:00.000Z'}:changedClock
+   const e=await setup({queue}),r=replay(e,[changed,newYear,clockOnly])
+   for(const clock of ['2026-12-31T22:13Z','2026-12-31T22:26Z','2027-01-01T00:50Z','2027-01-01T00:53Z',
+    '2027-01-01T00:54Z','2027-01-01T01:20Z','2027-01-01T01:21Z'])await r.tick(clock)
+   assert.deepEqual(reminders(r.sent).map(s=>s.target),[late?'01:00:00':'01:30:00'])
+   assert.deepEqual(r.sent.filter(s=>s.kind==='alert').map(s=>s.target),['01:00:00','01:30:00'])
+  }
+ })
+ test(path+': isolated clock, early observation and cancellation never cause a stray reminder',async()=>{
+  for(const rows of [[clockOnly],[newYear,clockOnly],[newYear,clockOnly,tweet('The reset is cancelled.','2138766666666666671','2026-12-31T23:02:00Z')]]){
+   const e=await setup({queue}),r=replay(e,rows,{alert:now=>rows.length===2&&now>=at('2027-01-01T00:39Z')?measured(clockOnly.id,'2027-01-01T00:39:00Z'):null})
+   await r.tick('2026-12-31T22:12:36Z')
+   await r.tick('2027-01-01T00:40Z')
+   await r.tick('2027-01-01T00:51Z')
+   assert.equal(reminders(r.sent).length,0)
+   assert.equal(r.sent.length,[0,0,2,1][rows.length])
+  }
+ })
+}
+
+
 for(const queue of [false,true]){
  const path=queue?'queue':'direct'
  test(path+': Dec 26 replay with the real capture and measurement times',async()=>{

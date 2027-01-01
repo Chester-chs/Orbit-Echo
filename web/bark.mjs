@@ -50,6 +50,11 @@ export function formatBark(job,{language='zh'}={}) {
  }else if(job.kind==='test'){
   title=zh?'Codex 回响 · 锁屏推送测试':'Codex Echo · Push test';
   body=zh?'这是一条测试通知，不代表发生重置。\n\n通知由云端发送，关闭网页和电脑后仍可运行。请确认 iPhone 锁屏时能看到这条消息，点击可打开回响网页。':'This is a test, not a reset announcement.\n\nSent by the cloud service, independently of the website and your computer. Please check this message on your iPhone Lock Screen. Tap to open Echo.';
+ }else if(job.kind==='alert'&&e.tweetClass==='plan'&&e.clockAnchorId){
+  title=zh?'星轨 · Codex 重置时间已公布':'Orbit Echo · Codex reset time announced';
+  body=bothTimes(e.scheduledAt,zh)+'\n\n'+(zh?'Tibo 的日期预告和时间补充':'Tibo’s date and time posts')+'\n'+
+    clip(e.parent?.original,300)+' · '+clip(e.original,100)+'\n'+(zh?'这是计划时间，实际完成后另行提醒。':'Scheduled time. Completion is a separate alert.')+'\nData: codex-reset.com';
+  url.hash='/pages/index/index?record='+encodeURIComponent(e.id);
  }else if(job.kind==='alert'&&e.kind==='tweet'){
   const label=zh?'来源原话':'Original post',quote=clip(e.original,2000),translation=zh?'\n\n中文译文\n'+clip(chineseText(e.original,e.translation)):'';
   const parent=e.parent?.original?'\n\n'+(zh?'父帖原话':'Parent post')+'\n'+clip(e.parent.original,1000)+(zh?'\n'+clip(chineseText(e.parent.original,e.parent.translation),1000):''):'';

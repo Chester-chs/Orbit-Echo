@@ -27,7 +27,8 @@ export async function discoverTiboPosts(env,{now=Date.now(),fetcher=fetch,transl
  const posts=results.flatMap(r=>r.status==='fulfilled'?r.value:[]),feed=results[0].status==='fulfilled'?results[0].value:[];
  for(let i=0;i<results.length;i++)if(results[i].status==='rejected'&&results[i].reason?.code!=='minute_budget')log({event:'tweet_source_failed',source:i?'archive':'feed'});
  // A short update can appear only in radar_context or the HTML archive.
- // Retain these across ticks, without promoting them to plans or completions.
+ // Retain bare clocks even when their preview has not arrived yet. Resolve the
+ // pair only in the merged snapshot, never by changing the post's category.
  const short=posts.filter(p=>p.visibilityOnly&&retainShortContext(p,now));
  if(results[0].status==='fulfilled'||short.length){
   // A later feature rollout must not hide posts published while this monitor was already active.
@@ -81,4 +82,21 @@ export async function discoverTiboPosts(env,{now=Date.now(),fetcher=fetch,transl
   }
  }}catch{log({event:'posts_update_failed'});}
  return {records:posts};
+}
+
+// The arrival of a clock may be a new plan or a correction. Old posts can
+// still drive a future reminder, but must never replay an announcement.
+export async function queueClockPlan(db,plan,now){
+ if(!plan?.clockAnchor||plan.phase!=='scheduled'||Date.parse(plan.scheduledAt)<=now)return;
+ const {record,clockAnchor,scheduledAt}=plan,posted=Date.parse(record.postedAt);
+ if(posted>now||now-posted>=10*60000)return;
+ const event={kind:'tweet',state:'plan',tweetClass:'plan',category:'schedule',scope:'automatic',
+  noticeScope:'automatic',id:record.id,url:record.url,postedAt:record.postedAt,sourceAt:record.postedAt,
+  scheduledAt,clockAnchorId:clockAnchor.id,original:record.original,parent:{id:clockAnchor.id,original:clockAnchor.original}};
+ const key='reset:'+clockAnchor.id+':plan:'+scheduledAt;
+ const result=await db.prepare(`INSERT OR IGNORE INTO bark_events(recipient,event_key,kind,payload,state,available,created,updated)
+   SELECT s.device_hash,?,'alert',?,'pending',?,?,? FROM bark_subscriptions s JOIN bark_control c ON c.id=s.device_hash
+   WHERE s.reset_alerts=1 AND c.baseline_at<? AND CAST((SELECT value FROM bark_meta WHERE name='codex-reset:baseline') AS INTEGER)<?`)
+  .bind(key,JSON.stringify(event),now,now,now,posted,posted).run();
+ if(result.meta.changes)console.log(JSON.stringify({event:'clock_plan',id:record.id,scheduledAt}));
 }

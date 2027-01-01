@@ -62,6 +62,28 @@ function localInstant(date,hour,minute,zone){
 }
 function moveDate(date,days){const d=new Date(Date.UTC(date.year,date.month-1,date.day+days));return {year:d.getUTCFullYear(),month:d.getUTCMonth()+1,day:d.getUTCDate()};}
 
+// Interpret the clock inside the promised Pacific day, never relative to
+// fetch time. A repeated or missing local hour has no unambiguous instant.
+export function clockInDay(text,day){
+ const m=String(text||'').trim().match(/^(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?\s*(PST|PDT|PT|UTC|GMT)?[.!]?$/i);
+ if(!m||(!m[3]&&!m[2])||!day)return null;
+ const h=Number(m[1]),minute=Number(m[2]||0),ampm=m[3]?.toLowerCase();
+ if(ampm?(h<1||h>12):h>23)return null;
+ const hour=ampm?h%12+(ampm==='pm'?12:0):h;
+ const zone=m[4]?.toUpperCase()||'PT';
+ const date=localParts(day.start,'America/Los_Angeles');
+ const midnight=Date.UTC(date.year,date.month-1,date.day);
+ const offsets=zone==='PT'?[7,8]:[zone==='PST'?8:zone==='PDT'?7:0];
+ const times=[];
+ for(const offset of offsets)for(const delta of [-1,0,1]){
+  const at=midnight+delta*DAY+(hour+offset)*HOUR+minute*60000;
+  if(at<day.start||at>=day.end)continue;
+  if(zone==='PT'&&localParts(at,'America/Los_Angeles').hour!==hour)continue;
+  times.push(at);
+ }
+ return times.length===1?times[0]:null;
+}
+
 const weekdays=['sun','mon','tue','wed','thu','fri','sat'],monthNames=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
 const weekdayText='(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?)(?:day)?';
 // Days from the author's local date to a day named next to the time. Null: named, but not certain.
