@@ -44,6 +44,26 @@ test('public view contains only the whitelisted fields with a separate clock',as
  assert.equal(s.sql.exec('SELECT * FROM bark_jobs').toArray().length,0)
  assert.equal(s.sql.exec('SELECT * FROM bark_seen').toArray().length,1)
 })
+test('correcting public model labels never changes stored events, subscriptions or pending Bark jobs',async()=>{
+ const s=setup()
+ for(const category of ['model','feature']){
+  const prefs={orgs:['deepseek'],categories:[category],lang:'zh'}
+  s.sql.exec('INSERT INTO bark_devices VALUES (?,?,?,?,?,?)',category,'mock','session-'+category,Date.now()+100000,0,JSON.stringify(prefs))
+ }
+ const e={...sample(),org:'deepseek',category:'feature',date:'2026-12-14',url:'https://api-docs.deepseek.com/zh-cn/updates/',
+  title:{zh:'DeepSeek-V4.1-Flash-1214 强化自动电脑操作',en:'DeepSeek-V4.1-Flash-1214 Computer Use Upgrade'}}
+ await publish(s,e)
+ const state=()=>['releases','bark_devices','bark_jobs','bark_seen'].map(table=>s.sql.exec('SELECT * FROM '+table).toArray())
+ const before=state()
+ assert.equal(JSON.parse(before[0][0].content).category,'feature')
+ assert.deepEqual(before[2].map(job=>job.device),['feature'])
+ assert.equal(JSON.parse(before[2][0].payload).category,'feature')
+ for(let n=0;n<2;n++){
+  assert.equal(readFeed(s).items.find(item=>item.id===e.id).category,'model')
+  await publish(s,e)
+ }
+ assert.deepEqual(state(),before)
+})
 test('reject unknown publishers, cross-publisher links, credentials, scripts and bill metadata',()=>{
  const e=sample()
  for(const url of ['http://openai.com/index/a','https://openai.com.example.org/a','https://name@openai.com/index/a','https://github.com/deepseek-ai/secret','https://openai.com/index/a?x=1','https://api.day.app/push','javascript:alert(1)'])assert.throws(()=>publicEvent({...e,url}))

@@ -19,37 +19,113 @@ export function releaseLabel(row){
  const title=pair(row.title),summary=pair(row.summary)
  if(summary?.zh)summary.zh=summary.zh.replace(/^(?:OpenAI|Claude) 已正式公布 (.+?)。可用范围和接入方式请查看官方发布说明。$/,'$1 已正式发布，可用范围和接入方式见官方说明。')
  if(summary?.en)summary.en=summary.en.replace(/^(?:OpenAI|Claude) announced (.+?)\. See the official source for access and availability\.$/,'$1 has been released. See the announcement for access and availability.')
- // A client update that adds or switches models is not itself a model release.
- const client=row.category==='model'&&/^(?:Claude Code|Codex)\b/i.test(title?.en||'')
- return {...row,title,summary,...(client?{category:'feature'}:{})}
+ // Correct the public view only. Stored events and Bark jobs use the original category.
+ const view={...row,title,summary}
+ if(!['model','feature'].includes(row.category))return view
+ if(isClient(view))return {...view,category:'feature'}
+ if(row.category==='feature'&&announcement(view))return {...view,category:'model'}
+ return view
 }
 
-// Each list runs from the general flagship line to lighter general models.
-const lines={
- openai:[/^GPT-\d+(?:\.\d+)?(?: Astra)?$/i,/^GPT-\d+(?:\.\d+)?(?: Astra)? (?:and|&) \w+$/i,/^GPT-\d+(?:\.\d+)? (?:Sol|Luna)$/i],
- claude:[/^Claude Opus \d+(?:\.\d+)?$/i,/^Claude Fable \d+(?:\.\d+)?$/i,/^Claude Sonnet \d+(?:\.\d+)?$/i,/^Claude Haiku \d+(?:\.\d+)?$/i],
- gemini:[/^Gemini \d+(?:\.\d+)? (?:Carbon|Argon|Ultra|Pro)$/i,/^Gemini \d+(?:\.\d+)?$/i,/^Gemini \d+(?:\.\d+)? (?:Neon|Hydrogen|Flash)$/i],
- deepseek:[/^DeepSeek[- ]V\d+(?:\.\d+)?(?:[- ](?:Pro|Flash))?(?:[- ]\d{4})?$/i]
+// Parse the subject of an announcement, not every model mentioned in its text.
+// Codenames are open-ended. The word after a version can also be a verb.
+const products={
+ openai:/^(?:GPT[- ](\d+(?:\.\d+)*[a-z]?)|(o\d+))(?:[- ]([a-z][a-z0-9]+))?\b/i,
+ claude:/^Claude[- ](?:([a-z]+)[- ])?(\d+(?:\.\d+)*)(?:-(\d{1,2}))?(?: ([a-z]+))?\b/i,
+ gemini:/^Gemini[- ](?:(\d+(?:\.\d+)*)(?:[- ]([a-z][a-z0-9]*))?|([a-z][a-z0-9]*)(?:[- ](\d+(?:\.\d+)*))?)\b/i,
+ deepseek:/^DeepSeek[- ]([VR]\d+(?:\.\d+)*)(?:[- ]([a-z]+))?(?:[- ](\d{4}))?\b/i
 }
-const specialist=/\b(?:cyber|live|audio|images?|realtime|mini|nano|codex|transcribe|decision|duplex)\b/i
+const intro=/^(?:(?:OpenAI|Anthropic|Google(?: DeepMind)?|DeepSeek) )?(?:introducing|announc(?:ing|es|ed)|launch(?:ing|es|ed)|releas(?:ing|es|ed)|(?:正式)?发布(?:了)?|推出)\s+/i
+const launched=/^(?:(?:is|has been) )?(?:(?:now|officially) )?(?:released?|launch(?:ed)?|announced|generally available|available|(?:现已|正式|官方)?(?:发布|上线|推出))(?=$|[ ,，.。!！:：])/i
+const notName=/^(?:is|has|was|now|officially|generally|released?|launch(?:es|ed)?|announced?|available|update[ds]?|improves?|upgrades?|gets|adds?|gains|for|with|in|on|and|to|new|model|the|API|SDK|CLI|app|code|search|cache|pricing|price|support|access|default|retirement|beta|preview)$/i
+const client=/^(?:Claude (?:Code|API|SDK)|Codex|Gemini (?:CLI|API|App|SDK)|DeepSeek (?:App|Harness|API|SDK))\b/i
+const incidental=/\b(?:pricing|price (?:cut|change)|retir\w+|deprecat\w+|shut(?:s down|down)|default(?:s| model)?|migrat\w+|rate limits?|access to|batch API|available (?:in|on|to) (?:the )?(?:codex|claude code|gemini (?:cli|app)|deepseek harness))\b|调价|降价|涨价|默认(?:使用|模型)|下线|停用|弃用/i
+const specialist=/\b(?:cyber(?:security)?|live|audio|images?|realtime|mini|nano|codex|transcribe|decision|duplex|embedding|tts|voice|speech|video)\b/i
+const isClient=row=>/^https:\/\/github\.com\//.test(row.url)||
+ [row.title.en,row.title.zh].some(title=>client.test((title||'').replace(intro,'')))
+const word=part=>part&&!notName.test(part)?family(part):''
+function parseHeadline(org,text){
+ const value=text.replace(/[‐‑‒–—−]/g,'-').replace(/\s+/g,' ').trim()
+ const headline=value.replace(/^(?:OpenAI|Anthropic|Google(?: DeepMind)?) (?=GPT[- ]|o\d|Claude[- ]|Gemini[- ])/i,'')
+ const subject=headline.replace(intro,'')
+ const m=Object.hasOwn(products,org)&&products[org].exec(subject)
+ if(!m||client.test(subject))return
+ let parts
+ switch(org){
+  case 'openai': parts=[m[2]?.toLowerCase()||'GPT-'+m[1],word(m[3])];break
+  case 'claude': parts=['Claude',word(m[1]||m[4]),m[2]+(m[3]?'.'+m[3]:'')];break
+  case 'gemini': parts=['Gemini',m[1],word(m[2]||m[3]),m[4]];break
+  case 'deepseek': parts=['DeepSeek',m[1].toUpperCase(),word(m[2]),m[3]];break
+ }
+ const name=parts.filter(Boolean).join(' ')
+ if(name==='Gemini')return
+ const last=m[0].split(/[- ]/).at(-1)
+ const end=m[0].length-(notName.test(last)?last.length:0)
+ const after=subject.slice(end).trim()
+ return {name,release:subject!==headline||launched.test(after),edition:org==='deepseek'?m[3]:null}
+}
+
+// A feature headline can consist solely of the model ID. Require the
+// announcement slug or the opening sentence to identify that very model.
+function corroborates(row,name){
+ const slug=String(row.url).replace(/\/$/,'').split('/').pop()
+ const id=name.toLowerCase().replace(/[ .]+/g,'-')
+ if(slug==='introducing-'+id||slug===id+'-now-available')return true
+ return ['en','zh'].some(lang=>{
+  const intro=row.summary?.[lang]?.split(/(?:[。！？]|[.!?] )/,1)[0]
+  if(!intro||incidental.test(intro))return false
+  const model=parseHeadline(row.org,intro)
+  return model?.release&&model.name===name
+ })
+}
+function announcement(row){
+ const en=row.title.en||'',zh=row.title.zh||''
+ if(incidental.test(en+' '+zh))return
+ const english=parseHeadline(row.org,en),chinese=parseHeadline(row.org,zh)
+ const product=english||chinese
+ if(!product)return
+ // The DeepSeek changelog sometimes headlines a capability rather than a launch.
+ // Match its MMDD revision to the publication day, never the indexing time.
+ const dated=product.edition&&product.edition===row.date?.slice(5).replace('-','')&&
+  /^https:\/\/api-docs\.deepseek\.com\/zh-cn\/updates\//.test(row.url)
+ if(row.category==='model'||dated||english?.release||chinese?.release||corroborates(row,product.name))return product.name
+}
+
+// Prefer a more recent publication over a known family. Only use version
+// numbers and family preferences for releases on the same calendar date.
+const preference=['Opus','Astra','Pro','Ultra','Fable','Sonnet','Sol','Flash','Haiku']
+const rank=name=>{
+ const words=name.split(' ')
+ const index=preference.findIndex(word=>words.includes(word))
+ return index<0?preference.length:index
+}
+const numeric=new Intl.Collator('en',{numeric:true,sensitivity:'base'})
+const version=name=>name.match(/\d+(?:\.\d+)*/)?.[0]||''
+const newest=(a,b)=>(b.date||'').localeCompare(a.date||'')
+function order(a,b){
+ const x=a.title.en,y=b.title.en
+ return newest(a,b)||numeric.compare(version(y),version(x))||
+  rank(x)-rank(y)||numeric.compare(y,x)||String(a.id).localeCompare(String(b.id))
+}
 export function highlights(items){
- const models=items.map(releaseLabel).filter(x=>x.category==='model')
- const orgs=[...new Set(models.map(x=>x.org))]
- return orgs.map(org=>{
-  const own=models.filter(x=>x.org===org)
-  const general=own.filter(x=>!specialist.test(x.title.en)&&!(org==='openai'&&specialist.test(x.url.split('/').pop())))
-  const name=x=>x.title.en.replace(/[‑–]/g,'-').trim()
-  for(const pattern of lines[org]||[]){
-   const match=general.filter(x=>pattern.test(name(x))).sort((a,b)=>b.date.localeCompare(a.date))[0]
-   if(match)return match
-  }
-  return general[0]||own[0]
- }).sort((a,b)=>b.date.localeCompare(a.date))
+ const best=new Map()
+ for(const item of items){
+  if(!['model','feature'].includes(item.category))continue
+  const row=releaseLabel(item)
+  if(row.category!=='model')continue
+  const {org,title,url}=row
+  const slug=String(url).replace(/\/$/,'').split('/').pop()
+  const name=Object.hasOwn(products,org)?announcement(row):title.en
+  if(!name||specialist.test(name)||/\bcybersecurity\b/i.test(title.en)||specialist.test(slug))continue
+  const card={...row,title:{en:name,zh:name}}
+  if(!best.has(org)||order(card,best.get(org))<0)best.set(org,card)
+ }
+ return [...best.values()].sort(newest)
 }
 
 // End the hero summary on a sentence rather than inside a word or number.
 export function lead(text,max){
- const value=String(text??'').trim()
+ const value=String(text??'').trim().replace(/^官方正式发布新模型 [^。]+，定位为新的模型发布。(?=.)/,'')
  if(value.length<=max)return value
  const sentences=value.match(/[\s\S]+?(?:[。！？]|[.!?](?=\s|$)|$)\s*/g)||[value]
  let result=''
